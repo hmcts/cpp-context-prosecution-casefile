@@ -11,6 +11,10 @@
         "properties": {
           "groupProsecution": {
             "$ref": "http://cpp.moj.gov.uk/prosecution/casefile/json/schemas/group-prosecution.json"
+          },
+          "caseUrnExistsInCp": {
+            "type": "boolean",
+            "description": "Set to true by the command API when progression reports this case's prosecutorCaseReference as already used in Common Platform, by an existing case or an existing court application. Absent otherwise."
           }
         },
         "required": [

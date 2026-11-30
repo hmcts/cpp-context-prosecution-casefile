@@ -213,6 +213,54 @@ public class GroupProsecutionCaseFileTest {
     }
 
     @Test
+    void shouldRejectSummonsGroupWithOneDuplicatedProsecutionCaseErrorPerUrnAlreadyUsedInCp() {
+        final ReferenceDataVO referenceDataVO = new ReferenceDataVO();
+        referenceDataVO.setInitiationTypes(asList(INITIATION_CODE_FOR_SUMMONS));
+        final GroupProsecutionWithReferenceData masterCase = buildGroupProsecutionWithReferenceData(INITIATION_CODE_FOR_SUMMONS, randomUUID(), true, URN_1, "A");
+        masterCase.setReferenceDataVO(referenceDataVO);
+        masterCase.setCaseUrnExistsInCp(Boolean.TRUE);
+        final GroupProsecutionWithReferenceData secondCase = buildGroupProsecutionWithReferenceData(INITIATION_CODE_FOR_SUMMONS, randomUUID(), false, URN_2, "A");
+        secondCase.setReferenceDataVO(referenceDataVO);
+        secondCase.setCaseUrnExistsInCp(Boolean.TRUE);
+        final GroupProsecutionWithReferenceData newCase = buildGroupProsecutionWithReferenceData(INITIATION_CODE_FOR_SUMMONS, randomUUID(), false, "URN3", "A");
+        newCase.setReferenceDataVO(referenceDataVO);
+        final GroupProsecutionList groupProsecutionList = new GroupProsecutionList(new ArrayList<>(asList(masterCase, secondCase, newCase)));
+        groupProsecutionList.setChannel(Channel.CIVIL);
+
+        final List<Object> events = groupProsecutionCaseFile.receiveGroupProsecution(evaluate(groupProsecutionList, new ArrayList<>(), new ArrayList<>(), referenceDataQueryService)).toList();
+
+        assertThat(events.stream().noneMatch(GroupCasesParkedForApproval.class::isInstance), is(true));
+        final GroupProsecutionRejected rejected = (GroupProsecutionRejected) events.stream().filter(GroupProsecutionRejected.class::isInstance).findFirst()
+                .orElseThrow(() -> new AssertionError("GroupProsecutionRejected not raised"));
+        assertThat(rejected.getCaseErrors(), Matchers.hasSize(2));
+        for (final String urn : asList(URN_1, URN_2)) {
+            final CaseProblem caseProblem = caseProblemFor(rejected.getCaseErrors(), urn);
+            assertThat(caseProblem.getProblems(), Matchers.hasSize(1));
+            assertThat(caseProblem.getProblems().get(0).getCode(), is(ProblemCode.DUPLICATED_PROSECUTION.name()));
+            assertThat(caseProblem.getProblems().get(0).getValues().get(0).getValue(), is(urn));
+        }
+    }
+
+    @Test
+    void shouldReportDuplicatedProsecutionAlongsideOtherCaseProblemsUnderTheSameCaseError() {
+        final ReferenceDataVO referenceDataVO = new ReferenceDataVO();
+        referenceDataVO.setInitiationTypes(asList(INITIATION_CODE_FOR_SUMMONS));
+        // "S02" is not a valid civil summons code -> SUMMONS_CODE_INVALID as well
+        final GroupProsecutionWithReferenceData masterCase = buildGroupProsecutionWithReferenceData(INITIATION_CODE_FOR_SUMMONS, randomUUID(), true, URN_1, "S02");
+        masterCase.setReferenceDataVO(referenceDataVO);
+        masterCase.setCaseUrnExistsInCp(Boolean.TRUE);
+        final GroupProsecutionList groupProsecutionList = new GroupProsecutionList(new ArrayList<>(asList(masterCase)));
+        groupProsecutionList.setChannel(Channel.CIVIL);
+
+        final Object event = groupProsecutionCaseFile.receiveGroupProsecution(evaluate(groupProsecutionList, new ArrayList<>(), new ArrayList<>(), referenceDataQueryService)).findFirst().get();
+
+        assertThat(event, is(instanceOf(GroupProsecutionRejected.class)));
+        final CaseProblem caseProblem = caseProblemFor(((GroupProsecutionRejected) event).getCaseErrors(), URN_1);
+        assertThat(caseProblem.getProblems().stream().map(Problem::getCode).toList(),
+                Matchers.containsInAnyOrder(ProblemCode.SUMMONS_CODE_INVALID.name(), ProblemCode.DUPLICATED_PROSECUTION.name()));
+    }
+
+    @Test
     void shouldWrapProblemsIntoSingleCaseProblemWithNullReferenceOnRejectGroupProsecution() {
         seedAggregateWithMasterCase();
 
@@ -324,6 +372,16 @@ public class GroupProsecutionCaseFileTest {
 
         assertThat(events, Matchers.hasSize(1));
         assertThat(((GroupCasesReceived) events.get(0)).getSummonsApprovedOutcome(), is(nullValue()));
+    }
+
+    @Test
+    void shouldCopyCaseUrnExistsInCpFlagWhenConvertingToProsecutionWithReferenceData() {
+        final GroupProsecutionWithReferenceData flagged = buildGroupProsecutionWithReferenceData(INITIATION_CODE_FOR_SUMMONS, randomUUID(), true, URN_1, "A");
+        flagged.setCaseUrnExistsInCp(Boolean.TRUE);
+        final GroupProsecutionWithReferenceData notFlagged = buildGroupProsecutionWithReferenceData(INITIATION_CODE_FOR_SUMMONS, randomUUID(), false, URN_2, "A");
+
+        assertThat(GroupProsecutionCaseFile.convertToProsecutionWithReferenceData(flagged, Channel.CIVIL, randomUUID()).getCaseUrnExistsInCp(), is(Boolean.TRUE));
+        assertThat(GroupProsecutionCaseFile.convertToProsecutionWithReferenceData(notFlagged, Channel.CIVIL, randomUUID()).getCaseUrnExistsInCp(), is(nullValue()));
     }
 
     private GroupCasesParkedForApproval parkedForApproval(final UUID externalId) {

@@ -21,6 +21,7 @@ import uk.gov.moj.cpp.prosecution.casefile.service.ReferenceDataQueryService;
 import uk.gov.moj.cpp.prosecution.casefile.validation.rules.CaseInitiationValidationRule;
 import uk.gov.moj.cpp.prosecution.casefile.validation.rules.CaseMarkersValidationAndEnricherRule;
 import uk.gov.moj.cpp.prosecution.casefile.validation.rules.CaseNewhearingListDefendantsValidationRule;
+import uk.gov.moj.cpp.prosecution.casefile.validation.rules.CaseUrnAlreadyExistsValidationRule;
 import uk.gov.moj.cpp.prosecution.casefile.validation.rules.PoliceForceCodeValidationRule;
 import uk.gov.moj.cpp.prosecution.casefile.validation.rules.ProsecutorReferenceDataValidationRule;
 import uk.gov.moj.cpp.prosecution.casefile.validation.rules.SummonsCodeValidationRule;
@@ -345,7 +346,8 @@ public class CcProsecutionValidationRuleProvider {
             return unmodifiableList(asList(
                     new CaseInitiationValidationRule(),
                     new ProsecutorReferenceDataValidationRule(),
-                    new SummonsCodeValidationRule()
+                    new SummonsCodeValidationRule(),
+                    new CaseUrnAlreadyExistsValidationRule()
             ));
         }
         return unmodifiableList(asList(

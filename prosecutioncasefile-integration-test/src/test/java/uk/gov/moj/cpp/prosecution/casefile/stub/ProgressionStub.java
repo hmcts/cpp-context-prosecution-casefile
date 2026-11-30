@@ -4,6 +4,9 @@ package uk.gov.moj.cpp.prosecution.casefile.stub;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.matching;
+import static com.github.tomakehurst.wiremock.client.WireMock.verify;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
@@ -18,7 +21,12 @@ import static uk.gov.justice.services.common.http.HeaderConstants.ID;
 import static uk.gov.moj.cpp.prosecution.casefile.helper.FileUtil.resourceToString;
 import static uk.gov.moj.cpp.prosecution.casefile.helper.WiremockTestHelper.waitForStubToBeReady;
 
+import java.util.Collections;
+import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 public class ProgressionStub {
 
@@ -31,6 +39,7 @@ public class ProgressionStub {
     private static final String PROGRESSION_QUERY_PROSECUTION_CASE_MEDIA_TYPE = "application/vnd.progression.query.prosecutioncase+json";
     public static final String QUERY_APPLICATION = "/progression-service/query/api/rest/progression/applications/";
     public static final String QUERY_SEARCH = "/progression-service/query/api/rest/progression/search";
+    public static final String CASE_EXIST_BY_CASE_URN_LIST_MEDIA_TYPE = "application/vnd.progression.query.case-exist-by-caseurn-list+json";
     public static final String PROSECUTION_QUERY_CASE = "/progression-service/query/api/rest/progression/prosecutioncases/%s";
     public static final String PROGRESSION_SERVICE = "progression-service";
     public static final String PROSECUTION_CASE_MEDIA_TYPE = "application/vnd.progression.query.case+json";
@@ -218,6 +227,39 @@ public class ProgressionStub {
                         .withBody(mockResource)));
 
         waitForStubToBeReady(format(PROSECUTION_QUERY_CASE, caseId), PROGRESSION_QUERY_PROSECUTION_CASE_MEDIA_TYPE);
+    }
+
+    /**
+     * Stubs progression.query.case-exist-by-caseurn-list (CAD-1997). Whatever URNs are asked for, progression answers
+     * that {@code usedCaseUrns} are already used in CP (by a case or a court application). The response is upper-cased,
+     * as progression returns it.
+     */
+    public static void stubCaseExistByCaseUrnList(final Set<String> usedCaseUrns) {
+        stubPingFor(PROGRESSION_SERVICE);
+
+        final String body = usedCaseUrns.stream()
+                .map(caseUrn -> "\"" + caseUrn.toUpperCase(Locale.ROOT) + "\"")
+                .collect(Collectors.joining(",", "{\"caseUrns\":[", "]}"));
+
+        stubFor(get(urlPathEqualTo(QUERY_SEARCH))
+                .withQueryParam("caseUrns", matching(".*"))
+                .withHeader("Accept", equalTo(CASE_EXIST_BY_CASE_URN_LIST_MEDIA_TYPE))
+                .willReturn(aResponse()
+                        .withStatus(SC_OK)
+                        .withHeader(ID, randomUUID().toString())
+                        .withHeader("Content-Type", CASE_EXIST_BY_CASE_URN_LIST_MEDIA_TYPE)
+                        .withBody(body)));
+        waitForStubToBeReady(QUERY_SEARCH + "?caseUrns=STUB-READY", CASE_EXIST_BY_CASE_URN_LIST_MEDIA_TYPE);
+    }
+
+    public static void stubCaseExistByCaseUrnListNoneUsed() {
+        stubCaseExistByCaseUrnList(Collections.emptySet());
+    }
+
+    /** Asserts that PCF asked progression about {@code caseUrn}, upper-cased, in the comma-separated caseUrns parameter. */
+    public static void verifyCaseExistByCaseUrnListRequestedFor(final String caseUrn) {
+        verify(getRequestedFor(urlPathEqualTo(QUERY_SEARCH))
+                .withQueryParam("caseUrns", matching("(^|.*,)" + Pattern.quote(caseUrn.toUpperCase(Locale.ROOT)) + "(,.*|$)")));
     }
 
 }

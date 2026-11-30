@@ -18,6 +18,7 @@ import uk.gov.justice.services.core.sender.Sender;
 import uk.gov.justice.services.messaging.Envelope;
 import uk.gov.justice.services.messaging.Metadata;
 import uk.gov.moj.cpp.prosecution.casefile.command.api.service.CaseDetailsEnrichmentService;
+import uk.gov.moj.cpp.prosecution.casefile.command.api.service.ExistingCaseUrnService;
 import uk.gov.moj.cpp.prosecution.casefile.domain.GroupProsecutionList;
 import uk.gov.moj.cpp.prosecution.casefile.domain.GroupProsecutionWithReferenceData;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.Channel;
@@ -35,7 +36,9 @@ import uk.gov.moj.cps.prosecutioncasefile.command.api.InitiateGroupProsecution;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import javax.inject.Inject;
@@ -54,6 +57,11 @@ public class InitiateGroupProsecutionApi {
 
     @Inject
     private CaseDetailsEnrichmentService caseDetailsEnrichmentService;
+
+    @Inject
+    private ExistingCaseUrnService existingCaseUrnService;
+
+    private static final String INITIATION_CODE_FOR_SUMMONS = "S";
 
     @Handles("prosecutioncasefile.command.initiate-group-prosecution")
     public void initiateGroupProsecution(final Envelope<InitiateGroupProsecution> envelope) {
@@ -90,13 +98,43 @@ public class InitiateGroupProsecutionApi {
                     );
                 }).collect(Collectors.toList());
 
-        final GroupProsecutionList groupProsecutionList = new GroupProsecutionList(groupProsecutions.stream().map(GroupProsecutionWithReferenceData::new).collect(Collectors.toList()),
+        final List<GroupProsecutionWithReferenceData> groupProsecutionsWithReferenceData = groupProsecutions.stream().map(GroupProsecutionWithReferenceData::new).collect(Collectors.toList());
+        flagSummonsCasesWhoseUrnIsAlreadyUsedInCp(envelope.metadata(), groupProsecutionsWithReferenceData);
+
+        final GroupProsecutionList groupProsecutionList = new GroupProsecutionList(groupProsecutionsWithReferenceData,
                 initiateGroupProsecution.getExternalId(),
                 initiateGroupProsecution.getChannel());
         final Metadata metadata = metadataFrom(envelope.metadata())
                 .withName("prosecutioncasefile.command.initiate-group-prosecution-with-reference-data")
                 .build();
         this.sender.send(envelopeFrom(metadata, groupProsecutionList));
+    }
+
+    /**
+     * CAD-1997: marks each summons case (decided per case, by its own initiation code, matching where the case-level
+     * rule runs) whose URN progression reports as already used in Common Platform (existing case or court application),
+     * so CaseUrnAlreadyExistsValidationRule rejects it at creation. Only ever sets TRUE. No summons case means no call.
+     * A progression failure propagates (fail-closed) and nothing is sent.
+     */
+    private void flagSummonsCasesWhoseUrnIsAlreadyUsedInCp(final Metadata metadata, final List<GroupProsecutionWithReferenceData> groupProsecutionsWithReferenceData) {
+        final List<GroupProsecutionWithReferenceData> summonsCasesWithUrn = groupProsecutionsWithReferenceData.stream()
+                .filter(groupProsecution -> INITIATION_CODE_FOR_SUMMONS.equalsIgnoreCase(groupProsecution.getGroupProsecution().getCaseDetails().getInitiationCode()))
+                .filter(groupProsecution -> isNotBlank(caseUrnOf(groupProsecution)))
+                .collect(Collectors.toList());
+        if (summonsCasesWithUrn.isEmpty()) {
+            return;
+        }
+
+        final List<String> caseUrns = summonsCasesWithUrn.stream().map(InitiateGroupProsecutionApi::caseUrnOf).collect(Collectors.toList());
+        final Set<String> usedCaseUrns = existingCaseUrnService.findExistingCaseUrns(metadata, caseUrns);
+
+        summonsCasesWithUrn.stream()
+                .filter(groupProsecution -> usedCaseUrns.contains(caseUrnOf(groupProsecution).trim().toUpperCase(Locale.ROOT)))
+                .forEach(groupProsecution -> groupProsecution.setCaseUrnExistsInCp(Boolean.TRUE));
+    }
+
+    private static String caseUrnOf(final GroupProsecutionWithReferenceData groupProsecutionWithReferenceData) {
+        return groupProsecutionWithReferenceData.getGroupProsecution().getCaseDetails().getProsecutorCaseReference();
     }
 
     private List<Defendant> enrichDefendants(final Envelope<InitiateGroupProsecution> envelope, final GroupProsecutions groupProsecutions, final String prosecutionAuthority,final OffenceReferenceData offenceReferenceData ) {

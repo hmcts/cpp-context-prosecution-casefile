@@ -11,8 +11,11 @@ import javax.json.JsonObject;
 import javax.json.JsonValue;
 import uk.gov.justice.services.messaging.JsonEnvelope;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
@@ -41,7 +44,10 @@ import static uk.gov.moj.cpp.prosecution.casefile.stub.CaseManagementStub.waitFo
 import static uk.gov.moj.cpp.prosecution.casefile.stub.DocumentGeneratorStub.stubDocumentCreate;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.FeatureToggleStub.setFeatureToggle;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.MaterialStub.stubForUploadFileCommand;
+import static uk.gov.moj.cpp.prosecution.casefile.stub.ProgressionStub.stubCaseExistByCaseUrnList;
+import static uk.gov.moj.cpp.prosecution.casefile.stub.ProgressionStub.stubCaseExistByCaseUrnListNoneUsed;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ProgressionStub.stubForAddCourtDocument;
+import static uk.gov.moj.cpp.prosecution.casefile.stub.ProgressionStub.verifyCaseExistByCaseUrnListRequestedFor;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ProgressionStub.stubForInitiateCourtProceedings;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ProgressionStub.stubForInitiateCourtProceedingsForApplication;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ProgressionStub.stubForQueryApplication;
@@ -103,6 +109,9 @@ public class InitiateGroupProsecutionIT extends BaseIT {
         // when the CAD-1874 toggle is on
         stubCreateGroupCase(SC_OK);
         setFeatureToggle(CREATE_GROUP_CASE_FEATURE, true);
+        // CAD-1997: summons groups now ask progression which URNs are already used; default to none so existing
+        // scenarios are unaffected (the lookup is fail-closed, so a missing stub would block every summons group)
+        stubCaseExistByCaseUrnListNoneUsed();
     }
 
     @AfterAll
@@ -284,6 +293,50 @@ public class InitiateGroupProsecutionIT extends BaseIT {
         final InitiateGroupProsecutionHelper initiateGroupProsecutionHelper = new InitiateGroupProsecutionHelper();
         initiateGroupProsecutionHelper.initiateGroupProsecution(payload);
         initiateGroupProsecutionHelper.thenPublicGroupProsecutionRejectedEventShouldBeRaised();
+    }
+
+    @Test
+    void shouldRejectSummonsGroupWhenCaseUrnAlreadyUsedInCp() {
+        // CAD-1997: progression reports case 1's URN as already used by an existing case
+        stubCaseExistByCaseUrnList(Set.of(caseUrn1));
+        final String payload = replaceValues(readFile("command-json/prosecutioncasefile.command.initiate-group-prosecution.json"), "S");
+        final InitiateGroupProsecutionHelper initiateGroupProsecutionHelper = new InitiateGroupProsecutionHelper();
+
+        initiateGroupProsecutionHelper.initiateGroupProsecution(payload);
+
+        final JsonEnvelope rejectedEvent = initiateGroupProsecutionHelper.thenPublicGroupProsecutionRejectedEventShouldBeRaised();
+        assertThat(duplicatedProsecutionCaseReferences(rejectedEvent), contains(caseUrn1));
+        // PCF really asked progression about the submitted URNs (upper-cased, comma-separated)
+        verifyCaseExistByCaseUrnListRequestedFor(caseUrn1);
+        verifyCaseExistByCaseUrnListRequestedFor(caseUrn3);
+    }
+
+    /**
+     * CAD-1997: progression's case-exist-by-caseurn-list also reports the URN of an already-created summons application
+     * (pending, approved or rejected; matched via court_application_case in progression), alongside existing cases. That
+     * two-source behaviour is owned and tested by progression; here both kinds arrive in the same response, and PCF must
+     * report one DUPLICATED_PROSECUTION case error per used URN. See specs/002-civil-bulk-duplicate-urn-summons-validation/research.md R11.
+     */
+    @Test
+    void shouldRejectSummonsGroupReusingUrnOfExistingSummonsApplication() {
+        stubCaseExistByCaseUrnList(Set.of(caseUrn1, caseUrn2));
+        final String payload = replaceValues(readFile("command-json/prosecutioncasefile.command.initiate-group-prosecution.json"), "S");
+        final InitiateGroupProsecutionHelper initiateGroupProsecutionHelper = new InitiateGroupProsecutionHelper();
+
+        initiateGroupProsecutionHelper.initiateGroupProsecution(payload);
+
+        final JsonEnvelope rejectedEvent = initiateGroupProsecutionHelper.thenPublicGroupProsecutionRejectedEventShouldBeRaised();
+        assertThat(duplicatedProsecutionCaseReferences(rejectedEvent), containsInAnyOrder(caseUrn1, caseUrn2));
+    }
+
+    private static List<String> duplicatedProsecutionCaseReferences(final JsonEnvelope rejectedEvent) {
+        final JsonArray caseErrors = rejectedEvent.payloadAsJsonObject().getJsonArray("caseErrors");
+        final List<String> caseReferences = new ArrayList<>();
+        caseErrors.getValuesAs(JsonObject.class).stream()
+                .filter(caseError -> caseError.getJsonArray("problems").getValuesAs(JsonObject.class).stream()
+                        .anyMatch(problem -> "DUPLICATED_PROSECUTION".equals(problem.getString("code"))))
+                .forEach(caseError -> caseReferences.add(caseError.getString("prosecutorCaseReference")));
+        return caseReferences;
     }
 
     @Test

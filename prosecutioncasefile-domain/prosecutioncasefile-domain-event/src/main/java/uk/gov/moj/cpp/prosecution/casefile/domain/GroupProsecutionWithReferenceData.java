@@ -12,6 +12,8 @@ public class GroupProsecutionWithReferenceData implements Serializable {
 
     private ReferenceDataVO referenceDataVO = new ReferenceDataVO();
 
+    private Boolean caseUrnExistsInCp;
+
 
     public GroupProsecutionWithReferenceData(final GroupProsecution groupProsecution) {
         this.groupProsecution = groupProsecution;
@@ -27,5 +29,18 @@ public class GroupProsecutionWithReferenceData implements Serializable {
 
     public void setReferenceDataVO(ReferenceDataVO referenceDataVO) {
         this.referenceDataVO = referenceDataVO;
+    }
+
+    /**
+     * TRUE when progression reports this case's prosecutorCaseReference as already used in Common Platform
+     * (existing case or court application); otherwise null. Never set to FALSE, so accepted cases keep the
+     * persisted group-cases-* event payloads unchanged.
+     */
+    public Boolean getCaseUrnExistsInCp() {
+        return caseUrnExistsInCp;
+    }
+
+    public void setCaseUrnExistsInCp(final Boolean caseUrnExistsInCp) {
+        this.caseUrnExistsInCp = caseUrnExistsInCp;
     }
 }

@@ -73,6 +73,7 @@ public class InitiateSjpProsecutionApi {
         final DefendantsWithReferenceData defendantsWithReferenceData = prosecutorWithReferenceData.getReferenceData() == null ?
                 new DefendantsWithReferenceData(initiateProsecution.getDefendants()) :
                 new DefendantsWithReferenceData(initiateProsecution.getDefendants(), prosecutorWithReferenceData.getReferenceData().getShortName());
+        defendantsWithReferenceData.setSpi(SPI.equals(initiateProsecution.getChannel()));
         defendantRefDataEnrichers.forEach(x -> x.enrich(defendantsWithReferenceData));
 
         final Prosecution sjpProsecution = prosecution()

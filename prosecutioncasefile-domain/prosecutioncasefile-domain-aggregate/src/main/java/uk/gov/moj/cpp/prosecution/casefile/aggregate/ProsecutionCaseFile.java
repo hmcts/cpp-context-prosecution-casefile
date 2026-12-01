@@ -384,6 +384,7 @@ public class ProsecutionCaseFile implements Aggregate {
             updatedDefendantsJsonList.stream().map(x -> jsonObjectToObjectConverter.convert(x, Defendant.class)).forEach(x -> replaceErrorCorrectedDefendant(x, defendantsWithHeldAfterCaseReceived));
             final DefendantsWithReferenceData defendantsWithReferenceData = new DefendantsWithReferenceData(defendantsWithHeldAfterCaseReceived);
             defendantsWithReferenceData.setCaseDetails(this.caseDetails);
+            defendantsWithReferenceData.setSpi(SPI.equals(this.channel));
             defendantRefDataEnrichers.forEach(x -> x.enrich(defendantsWithReferenceData));
             eventStream = addErrorCorrectedDefendantsForSPI(caseDetails.getCaseId(), getExternalIdFromDefendants(defendantsWithReferenceData.getDefendants()), defendantsWithReferenceData, referenceDataQueryService,false);
         }

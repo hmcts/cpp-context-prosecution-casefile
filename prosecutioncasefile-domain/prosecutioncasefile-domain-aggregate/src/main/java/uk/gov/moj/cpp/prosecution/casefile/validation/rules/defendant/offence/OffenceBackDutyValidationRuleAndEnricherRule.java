@@ -35,7 +35,7 @@ public class OffenceBackDutyValidationRuleAndEnricherRule implements ValidationR
         final List<Offence> offenceList = defendantWithReferenceData.getDefendant().getOffences();
 
         final List<Problem> problemList = offenceList.stream()
-                .filter(offence -> findMatchingBackDutyOffences(referenceDataQueryService, defendantWithReferenceData.getCaseDetails().getInitiationCode(), offence, defendantWithReferenceData.isCivil()))
+                .filter(offence -> findMatchingBackDutyOffences(referenceDataQueryService, defendantWithReferenceData.getCaseDetails().getInitiationCode(), offence, defendantWithReferenceData.isCivil(), defendantWithReferenceData.isSpi()))
                 .map(this::verifyBackDutyFields)
                 .filter(Objects::nonNull)
                 .flatMap(Collection::stream)
@@ -44,8 +44,8 @@ public class OffenceBackDutyValidationRuleAndEnricherRule implements ValidationR
         return newValidationResult(problemList);
     }
 
-    private boolean findMatchingBackDutyOffences(final ReferenceDataQueryService referenceDataQueryService, final String initiationCode, final Offence offence, final boolean isCivil) {
-        final List<OffenceReferenceData> offenceReferenceDataList = offenceReferenceDataList(referenceDataQueryService, offence, initiationCode, isCivil).stream()
+    private boolean findMatchingBackDutyOffences(final ReferenceDataQueryService referenceDataQueryService, final String initiationCode, final Offence offence, final boolean isCivil, final boolean isSpi) {
+        final List<OffenceReferenceData> offenceReferenceDataList = offenceReferenceDataList(referenceDataQueryService, offence, initiationCode, isCivil, isSpi).stream()
                 .filter(rd -> rd.getCjsOffenceCode().equals(offence.getOffenceCode()))
                 .filter(this::isBackDutyOffence)
                 .toList();

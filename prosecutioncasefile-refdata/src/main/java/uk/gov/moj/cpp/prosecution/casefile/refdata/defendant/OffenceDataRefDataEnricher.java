@@ -1,6 +1,7 @@
 package uk.gov.moj.cpp.prosecution.casefile.refdata.defendant;
 
 import static java.util.Objects.isNull;
+import static org.apache.commons.lang3.StringUtils.isBlank;
 import static uk.gov.moj.cpp.prosecution.casefile.refdata.defendant.OffenceLocationHelper.getOffenceLocation;
 
 import uk.gov.moj.cpp.prosecution.casefile.domain.DefendantsWithReferenceData;
@@ -43,7 +44,10 @@ public class OffenceDataRefDataEnricher implements DefendantRefDataEnricher {
 
             final List<OffenceReferenceData> offenceReferenceDataList = new ArrayList<>();
 
-            offences.forEach(offence -> {
+            offences.stream()
+                    // CIMD-4534: skip blank SPI offence codes; offences-list returns the whole catalogue for an empty code
+                    .filter(offence -> !(defendantsWithReferenceData.isSpi() && isBlank(offence.getOffenceCode())))
+                    .forEach(offence -> {
                 final String key = offence.getOffenceCode();
                 List<OffenceReferenceData> offenceReferenceData = offenceReferenceDataMap.get(key);
                 if (isNull(offenceReferenceData)) {

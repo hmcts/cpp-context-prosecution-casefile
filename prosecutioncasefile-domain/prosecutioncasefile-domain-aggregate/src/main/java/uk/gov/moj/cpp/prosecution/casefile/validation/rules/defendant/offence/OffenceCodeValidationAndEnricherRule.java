@@ -1,5 +1,7 @@
 package uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.offence;
 
+import static org.apache.commons.lang3.StringUtils.EMPTY;
+import static org.apache.commons.lang3.StringUtils.isBlank;
 import static uk.gov.moj.cpp.prosecution.casefile.ValidationHelper.offenceReferenceDataList;
 import static uk.gov.moj.cpp.prosecution.casefile.validation.ProblemCode.OFFENCE_CODE_IS_INVALID;
 import static uk.gov.moj.cpp.prosecution.casefile.validation.ProblemCode.OFFENCE_CODE_NOT_SUPPORTED;
@@ -51,6 +53,10 @@ public class OffenceCodeValidationAndEnricherRule implements ValidationRule<Defe
     }
 
     private Problem verifyOffenceCode(final Offence offence, final String initiationCode, final DefendantWithReferenceData defendantWithReferenceData, final ReferenceDataQueryService referenceDataQueryService) {
+        if (defendantWithReferenceData.isSpi() && isBlank(offence.getOffenceCode())) {
+            return invalidOffenceCodeProblem(offence, EMPTY, defendantWithReferenceData.isCivil());
+        }
+
         final ReferenceDataVO referenceDataVO = defendantWithReferenceData.getReferenceDataVO();
         final List<OffenceReferenceData> offenceReferenceDataListFromVO = referenceDataVO.getOffenceReferenceData().stream()
                 .filter(rd -> rd.getCjsOffenceCode().equals(offence.getOffenceCode())).filter(Objects::nonNull).collect(Collectors.toList());
@@ -63,7 +69,7 @@ public class OffenceCodeValidationAndEnricherRule implements ValidationRule<Defe
             return null;
         }
 
-        final List<OffenceReferenceData> newOffenceReferenceDataList = offenceReferenceDataList(referenceDataQueryService, offence, initiationCode, defendantWithReferenceData.isCivil()).stream()
+        final List<OffenceReferenceData> newOffenceReferenceDataList = offenceReferenceDataList(referenceDataQueryService, offence, initiationCode, defendantWithReferenceData.isCivil(), defendantWithReferenceData.isSpi()).stream()
                 .filter(rd -> rd.getCjsOffenceCode().equals(offence.getOffenceCode())).filter(Objects::nonNull)
                 .collect(Collectors.toList());
 
@@ -77,12 +83,16 @@ public class OffenceCodeValidationAndEnricherRule implements ValidationRule<Defe
             }
             return null;
         } else {
-            final ProblemCode problemCode = defendantWithReferenceData.isCivil() ? OFFENCE_CODE_NOT_SUPPORTED : OFFENCE_CODE_IS_INVALID;
-            return newProblem(problemCode,
-                    new ProblemValue(offence.getOffenceId().toString(), OFFENCE_CODE.getValue(), offence.getOffenceCode()),
-                    new ProblemValue(offence.getOffenceId().toString(), OFFENCE_SEQUENCE_NO.getValue(), offence.getOffenceSequenceNumber().toString())
-            );
+            return invalidOffenceCodeProblem(offence, offence.getOffenceCode(), defendantWithReferenceData.isCivil());
         }
+    }
+
+    private Problem invalidOffenceCodeProblem(final Offence offence, final String offenceCodeValue, final boolean isCivil) {
+        final ProblemCode problemCode = isCivil ? OFFENCE_CODE_NOT_SUPPORTED : OFFENCE_CODE_IS_INVALID;
+        return newProblem(problemCode,
+                new ProblemValue(offence.getOffenceId().toString(), OFFENCE_CODE.getValue(), offenceCodeValue),
+                new ProblemValue(offence.getOffenceId().toString(), OFFENCE_SEQUENCE_NO.getValue(), offence.getOffenceSequenceNumber().toString())
+        );
     }
 
 }

@@ -7,6 +7,7 @@ import static org.apache.commons.lang3.StringUtils.isBlank;
 import static org.apache.commons.lang3.StringUtils.isNotBlank;
 import static uk.gov.justice.core.courts.IndicatedPleaValue.INDICATED_GUILTY;
 import static uk.gov.justice.core.courts.InitiationCode.O;
+import static uk.gov.justice.core.courts.JurisdictionType.CROWN;
 import static uk.gov.justice.services.core.annotation.Component.COMMAND_API;
 import static uk.gov.justice.services.messaging.Envelope.envelopeFrom;
 import static uk.gov.justice.services.messaging.Envelope.metadataFrom;
@@ -19,7 +20,7 @@ import static uk.gov.moj.cpp.prosecution.casefile.refdata.defendant.OffenceLocat
 import com.google.common.collect.Lists;
 
 import uk.gov.justice.core.courts.CivilOffence;
-
+import uk.gov.justice.core.courts.RotaSlot;
 import uk.gov.justice.core.courts.WeekCommencingDate;
 import uk.gov.justice.services.adapter.rest.exception.BadRequestException;
 
@@ -29,6 +30,7 @@ import uk.gov.justice.services.core.sender.Sender;
 import uk.gov.justice.services.messaging.Envelope;
 import uk.gov.justice.services.messaging.Metadata;
 import uk.gov.moj.cpp.prosecution.casefile.command.api.service.CaseDetailsEnrichmentService;
+import uk.gov.moj.cpp.prosecution.casefile.command.api.service.WeekCommencingSessionService;
 import uk.gov.moj.cpp.prosecution.casefile.domain.ProsecutionWithReferenceData;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.Channel;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.Defendant;
@@ -45,6 +47,7 @@ import uk.gov.moj.cpp.prosecution.casefile.service.ReferenceDataQueryService;
 import uk.gov.moj.cps.prosecutioncasefile.command.api.InitiateProsecution;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -64,6 +67,8 @@ public class InitiateCCProsecutionApi {
     public static final String EARLIEST_START_DATE_MUST_BE_FUTURE_DATE = "Earliest start date must be future date";
     public static final String EARLIEST_START_DATE_MUST_BE_PROVIDED = "Earliest start date must be provided";
 
+    private static final ZoneId UK_TIME_ZONE = ZoneId.of("Europe/London");
+
     @Inject
     private Sender sender;
 
@@ -72,6 +77,9 @@ public class InitiateCCProsecutionApi {
 
     @Inject
     private CaseDetailsEnrichmentService caseDetailsEnrichmentService;
+
+    @Inject
+    private WeekCommencingSessionService weekCommencingSessionService;
 
     public static final String SOW_REF_VALUE = "MoJ";
 
@@ -93,7 +101,7 @@ public class InitiateCCProsecutionApi {
 
 
         Channel channel = envelope.payload().getChannel();
-        HearingRequest listNewHearing = envelope.payload().getListNewHearing();
+        HearingRequest listNewHearing = enrichWithWeekCommencingDate(envelope.payload().getListNewHearing());
 
         boolean isMCCWithNewListAndInitialHearing =
                 Channel.MCC.equals(channel) &&
@@ -123,7 +131,7 @@ public class InitiateCCProsecutionApi {
                 .withCaseDetails(caseDetailsEnrichmentService.enrichCaseDetails(initiateProsecution.getCaseDetails(), initiateProsecution.getCaseDetails().getProsecutor()))
                 .withChannel(initiateProsecution.getChannel())
                 .withMigrationSourceSystem(initiateProsecution.getMigrationSourceSystem())
-                .withListNewHearing(initiateProsecution.getListNewHearing())
+                .withListNewHearing(listNewHearing)
                 .withDefendants(defendants)
                 .withExternalId(initiateProsecution.getExternalId())
                 .withIsCivil(initiateProsecution.getIsCivil())
@@ -140,6 +148,41 @@ public class InitiateCCProsecutionApi {
         sender.send(envelopeFrom(metadata, prosecutionWithReferenceData));
     }
 
+
+    private HearingRequest enrichWithWeekCommencingDate(final HearingRequest listNewHearing) {
+        if (isNull(listNewHearing)
+                || nonNull(listNewHearing.getWeekCommencingDate())
+                || listNewHearing.getJurisdictionType() != CROWN
+                || isNull(listNewHearing.getBookedSlots())
+                || listNewHearing.getBookedSlots().isEmpty()) {
+            return listNewHearing;
+        }
+
+        final List<RotaSlot> slotsWithScheduleId = listNewHearing.getBookedSlots().stream()
+                .filter(slot -> isNotBlank(slot.getCourtScheduleId()))
+                .toList();
+
+        if (slotsWithScheduleId.isEmpty()) {
+            return listNewHearing;
+        }
+
+        final List<String> weekCommencingIds = weekCommencingSessionService.getWeekCommencingSessionIds(
+                slotsWithScheduleId.stream().map(RotaSlot::getCourtScheduleId).toList());
+
+        return slotsWithScheduleId.stream()
+                .filter(slot -> weekCommencingIds.contains(slot.getCourtScheduleId()))
+                .findFirst()
+                .map(slot -> HearingRequest.hearingRequest()
+                        .withValuesFrom(listNewHearing)
+                        .withWeekCommencingDate(WeekCommencingDate.weekCommencingDate()
+                                .withStartDate(slot.getStartTime()
+                                        .withZoneSameInstant(UK_TIME_ZONE)
+                                        .toLocalDate()
+                                        .toString())
+                                .build())
+                        .build())
+                .orElse(listNewHearing);
+    }
 
     private List<Defendant> enrichDefendants(final Envelope<InitiateProsecution> envelope) {
         final String prosecutionAuthority = getProsecutionAuthorityShortName(envelope);
@@ -324,13 +367,13 @@ public class InitiateCCProsecutionApi {
         } else if (FIXED.equals(hearingDateTimeType)) {
             validateNotNull(listNewHearing.getEarliestStartDateTime(),EARLIEST_START_DATE_MUST_BE_PROVIDED);
             LocalDate earliestStartDateTime = listNewHearing.getEarliestStartDateTime().toLocalDate();
-            validateDateInTheFuture(earliestStartDateTime, EARLIEST_START_DATE_MUST_BE_FUTURE_DATE);
+            validateDateInTheFuture(earliestStartDateTime);
         }
     }
 
-    private void validateDateInTheFuture(final LocalDate date, final String errorMessage) {
+    private void validateDateInTheFuture(final LocalDate date) {
         if (date.isBefore(now())) {
-            throw new BadRequestException(errorMessage);
+            throw new BadRequestException(InitiateCCProsecutionApi.EARLIEST_START_DATE_MUST_BE_FUTURE_DATE);
         }
     }
 

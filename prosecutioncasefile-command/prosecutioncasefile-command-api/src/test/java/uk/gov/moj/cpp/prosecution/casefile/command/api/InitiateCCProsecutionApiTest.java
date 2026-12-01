@@ -12,8 +12,10 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static uk.gov.justice.core.courts.IndicatedPleaValue.INDICATED_GUILTY;
+import static uk.gov.justice.core.courts.JurisdictionType.CROWN;
 import static uk.gov.justice.core.courts.MigrationSourceSystem.migrationSourceSystem;
 import static uk.gov.justice.services.messaging.Envelope.envelopeFrom;
 import static uk.gov.justice.services.messaging.Envelope.metadataBuilder;
@@ -37,7 +39,9 @@ import static uk.gov.moj.cpp.prosecution.casefile.json.schemas.VerdictType.verdi
 import uk.gov.justice.core.courts.CivilOffence;
 import uk.gov.justice.core.courts.DefendantFineAccountNumber;
 import uk.gov.justice.core.courts.FeeStatus;
+import uk.gov.justice.core.courts.JurisdictionType;
 import uk.gov.justice.core.courts.MigrationSourceSystem;
+import uk.gov.justice.core.courts.RotaSlot;
 import uk.gov.justice.services.adapter.rest.exception.BadRequestException;
 
 import uk.gov.justice.core.courts.WeekCommencingDate;
@@ -45,6 +49,7 @@ import uk.gov.justice.cps.prosecutioncasefile.InitialHearing;
 import uk.gov.justice.services.core.sender.Sender;
 import uk.gov.justice.services.messaging.Envelope;
 import uk.gov.moj.cpp.prosecution.casefile.command.api.service.CaseDetailsEnrichmentService;
+import uk.gov.moj.cpp.prosecution.casefile.command.api.service.WeekCommencingSessionService;
 import uk.gov.moj.cpp.prosecution.casefile.domain.ProsecutionWithReferenceData;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.Address;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.CaseDetails;
@@ -154,6 +159,9 @@ public class InitiateCCProsecutionApiTest {
     private Instance<DefendantRefDataEnricher> defendantRefDataEnrichers;
     @Mock
     private CaseDetailsEnrichmentService caseDetailsEnrichmentService;
+
+    @Mock
+    private WeekCommencingSessionService weekCommencingSessionService;
 
     private List<Defendant> defendantList = new ArrayList<>();
 
@@ -771,6 +779,140 @@ public class InitiateCCProsecutionApiTest {
                 .withHearingDateTimeType(hearingDateTimeType)
                 .withEarliestStartDateTime(earliestDate)
                 .build();
+    }
+
+    @Test
+    void shouldEnrichHearingRequestWithWeekCommencingDateDerivedFromSlotStartTime() {
+        final String scheduleId = "schedule-id-wc";
+        // 2026-06-07T23:00Z = 2026-06-08 00:00 BST — a Monday
+        final ZonedDateTime startTime = ZonedDateTime.parse("2026-06-07T23:00:00Z");
+
+        final HearingRequest hearingRequest = HearingRequest.hearingRequest()
+                .withHearingDateTimeType(WEEK_COMMENCING)
+                .withJurisdictionType(CROWN)
+                .withBookedSlots(singletonList(RotaSlot.rotaSlot()
+                        .withCourtScheduleId(scheduleId)
+                        .withStartTime(startTime)
+                        .build()))
+                .build();
+
+        when(weekCommencingSessionService.getWeekCommencingSessionIds(singletonList(scheduleId)))
+                .thenReturn(singletonList(scheduleId));
+
+        final Envelope<InitiateProsecution> envelope = envelope(caseProsecution(
+                buildDefendant(offence().build()), NON_DVLA_PROSECUTOR, buildMigrationSourceSystem(), hearingRequest));
+
+        initiateCCProsecutionApi.initiateCCProsecution(envelope);
+
+        verify(sender).send(envelopeArgumentCaptor.capture());
+        final HearingRequest sentHearing = envelopeArgumentCaptor.getValue()
+                .payload().getProsecution().getListNewHearing();
+        assertThat(sentHearing.getWeekCommencingDate().getStartDate(), is("2026-06-08"));
+    }
+
+    @Test
+    void shouldNotEnrichHearingRequestWhenWeekCommencingDateAlreadyProvided() {
+        final String scheduleId = "schedule-id-wc";
+        final ZonedDateTime startTime = ZonedDateTime.parse("2026-06-07T23:00:00Z");
+
+        final HearingRequest hearingRequest = HearingRequest.hearingRequest()
+                .withHearingDateTimeType(WEEK_COMMENCING)
+                .withJurisdictionType(CROWN)
+                .withWeekCommencingDate(WeekCommencingDate.weekCommencingDate()
+                        .withStartDate("2026-06-01")
+                        .build())
+                .withBookedSlots(singletonList(RotaSlot.rotaSlot()
+                        .withCourtScheduleId(scheduleId)
+                        .withStartTime(startTime)
+                        .build()))
+                .build();
+
+        final Envelope<InitiateProsecution> envelope = envelope(caseProsecution(
+                buildDefendant(offence().build()), NON_DVLA_PROSECUTOR, buildMigrationSourceSystem(), hearingRequest));
+
+        initiateCCProsecutionApi.initiateCCProsecution(envelope);
+
+        verifyNoInteractions(weekCommencingSessionService);
+        verify(sender).send(envelopeArgumentCaptor.capture());
+        assertThat(envelopeArgumentCaptor.getValue().payload().getProsecution()
+                .getListNewHearing().getWeekCommencingDate().getStartDate(), is("2026-06-01"));
+    }
+
+    @Test
+    void shouldNotCallSchedulerWhenJurisdictionTypeIsNotCrown() {
+        final HearingRequest hearingRequest = HearingRequest.hearingRequest()
+                .withHearingDateTimeType(WEEK_COMMENCING)
+                .withJurisdictionType(JurisdictionType.MAGISTRATES)
+                .withBookedSlots(singletonList(RotaSlot.rotaSlot()
+                        .withCourtScheduleId("schedule-id")
+                        .withStartTime(ZonedDateTime.now().plusDays(7))
+                        .build()))
+                .build();
+
+        final Envelope<InitiateProsecution> envelope = envelope(caseProsecution(
+                buildDefendant(offence().build()), NON_DVLA_PROSECUTOR, buildMigrationSourceSystem(), hearingRequest));
+
+        assertThrows(BadRequestException.class,
+                () -> initiateCCProsecutionApi.initiateCCProsecution(envelope));
+
+        verifyNoInteractions(weekCommencingSessionService);
+    }
+
+    @Test
+    void shouldNotCallSchedulerWhenNoBookedSlotsProvided() {
+        final HearingRequest hearingRequest = HearingRequest.hearingRequest()
+                .withHearingDateTimeType(WEEK_COMMENCING)
+                .withJurisdictionType(CROWN)
+                .build();
+
+        final Envelope<InitiateProsecution> envelope = envelope(caseProsecution(
+                buildDefendant(offence().build()), NON_DVLA_PROSECUTOR, buildMigrationSourceSystem(), hearingRequest));
+
+        assertThrows(BadRequestException.class,
+                () -> initiateCCProsecutionApi.initiateCCProsecution(envelope));
+
+        verifyNoInteractions(weekCommencingSessionService);
+    }
+
+    @Test
+    void shouldNotEnrichWhenNoSlotHasCourtScheduleId() {
+        final HearingRequest hearingRequest = HearingRequest.hearingRequest()
+                .withHearingDateTimeType(WEEK_COMMENCING)
+                .withJurisdictionType(CROWN)
+                .withBookedSlots(singletonList(RotaSlot.rotaSlot()
+                        .withStartTime(ZonedDateTime.now().plusDays(7))
+                        .build()))
+                .build();
+
+        final Envelope<InitiateProsecution> envelope = envelope(caseProsecution(
+                buildDefendant(offence().build()), NON_DVLA_PROSECUTOR, buildMigrationSourceSystem(), hearingRequest));
+
+        assertThrows(BadRequestException.class,
+                () -> initiateCCProsecutionApi.initiateCCProsecution(envelope));
+
+        verifyNoInteractions(weekCommencingSessionService);
+    }
+
+    @Test
+    void shouldNotEnrichWhenSchedulerReturnsNoWeekCommencingIds() {
+        final String scheduleId = "schedule-id-non-wc";
+        final HearingRequest hearingRequest = HearingRequest.hearingRequest()
+                .withHearingDateTimeType(WEEK_COMMENCING)
+                .withJurisdictionType(CROWN)
+                .withBookedSlots(singletonList(RotaSlot.rotaSlot()
+                        .withCourtScheduleId(scheduleId)
+                        .withStartTime(ZonedDateTime.now().plusDays(7))
+                        .build()))
+                .build();
+
+        when(weekCommencingSessionService.getWeekCommencingSessionIds(singletonList(scheduleId)))
+                .thenReturn(java.util.Collections.emptyList());
+
+        final Envelope<InitiateProsecution> envelope = envelope(caseProsecution(
+                buildDefendant(offence().build()), NON_DVLA_PROSECUTOR, buildMigrationSourceSystem(), hearingRequest));
+
+        assertThrows(BadRequestException.class,
+                () -> initiateCCProsecutionApi.initiateCCProsecution(envelope));
     }
 
 }

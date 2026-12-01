@@ -42,6 +42,7 @@ import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataStub.stubGet
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataStub.stubGetOrganisationUnitWithOneCourtroomForMags;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataStub.stubGetOrganisationUnitsReturnsMag;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataStub.stubGetPoliceForces;
+import static uk.gov.moj.cpp.prosecution.casefile.stub.CourtSchedulerStub.stubGetSessionsIsWeekCommencing;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.TestUtils.readFile;
 
 import uk.gov.justice.services.common.converter.LocalDates;
@@ -72,6 +73,7 @@ public class InitiateCCProsecutionIT extends BaseIT {
 
     private static final String CASE_MARKER_CODE = "ABC";
     private static final String EITHER_WAY_MOT_REASON_ID = "78efce20-8a52-3272-9d22-2e7e6e3e565e";
+    private static final String COURT_SCHEDULE_ID = "4e9fb0d4-5731-45fa-9c8d-1a5d57a2a5f8";
     public static final String CIVIL_CJS_OFFENCE_CODE = "DA21503";
 
     private UUID caseId;
@@ -267,6 +269,24 @@ public class InitiateCCProsecutionIT extends BaseIT {
         stubGetOrganisationUnitWithOneCourtroomForMags();
         final String staticPayLoad = readFile("command-json/prosecutioncasefile.command.initiate-cc-prosecution-mcc-wc-bad-trial.json");
         verifyBadRequestPayload(staticPayLoad);
+    }
+
+    @Test
+    void initiateCCProsecutionForMCCWithWeekCommencing() {
+
+        stubGetOrganisationUnitWithOneCourtroomForCrown();
+        stubGetSessionsIsWeekCommencing(COURT_SCHEDULE_ID);
+
+        final String staticPayLoad = readFile("command-json/prosecutioncasefile.command.initiate-cc-prosecution-mcc-wc.json");
+        final String ccPayLoad = replaceValuesForMCC(staticPayLoad);
+
+        final InitiateCCProsecutionHelper initiateCCProsecutionHelper = new InitiateCCProsecutionHelper();
+        initiateCCProsecutionHelper.initiateCCProsecution(ccPayLoad);
+        initiateCCProsecutionHelper.thenProsecutionReceivedEventShouldBeRaised();
+        initiateCCProsecutionHelper.thenEventsShouldBeRaised(new String[]{
+                PUBLIC_PROSECUTIONCASEFILE_CC_CASE_RECEIVED,
+                PUBLIC_PROSECUTIONCASEFILE_MANUAL_CASE_RECEIVED
+        });
     }
 
     @Test

@@ -283,10 +283,18 @@ public class InitiateCCProsecutionIT extends BaseIT {
         final InitiateCCProsecutionHelper initiateCCProsecutionHelper = new InitiateCCProsecutionHelper();
         initiateCCProsecutionHelper.initiateCCProsecution(ccPayLoad);
         initiateCCProsecutionHelper.thenProsecutionReceivedEventShouldBeRaised();
-        initiateCCProsecutionHelper.thenEventsShouldBeRaised(new String[]{
-                PUBLIC_PROSECUTIONCASEFILE_CC_CASE_RECEIVED,
-                PUBLIC_PROSECUTIONCASEFILE_MANUAL_CASE_RECEIVED
-        });
+
+        final Optional<JsonEnvelope> ccCaseReceivedEvent = initiateCCProsecutionHelper.retrieveEvent(PUBLIC_PROSECUTIONCASEFILE_CC_CASE_RECEIVED);
+        assertThat(ccCaseReceivedEvent.isPresent(), is(true));
+
+        final Optional<JsonEnvelope> manualCaseReceivedEvent = initiateCCProsecutionHelper.retrieveEvent(PUBLIC_PROSECUTIONCASEFILE_MANUAL_CASE_RECEIVED);
+        assertThat(manualCaseReceivedEvent.isPresent(), is(true));
+        assertThat(manualCaseReceivedEvent.get(), jsonEnvelope(
+                metadata().withName(PUBLIC_PROSECUTIONCASEFILE_MANUAL_CASE_RECEIVED),
+                payload().isJson(allOf(
+                        withJsonPath("$.caseId", is(caseId.toString())),
+                        withJsonPath("$.prosecutorCaseReference", notNullValue())
+                ))));
     }
 
     @Test

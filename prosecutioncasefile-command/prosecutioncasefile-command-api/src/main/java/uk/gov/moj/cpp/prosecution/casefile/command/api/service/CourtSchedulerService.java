@@ -13,23 +13,29 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-import javax.annotation.PostConstruct;
-import javax.annotation.PreDestroy;
 import javax.enterprise.context.ApplicationScoped;
 import javax.inject.Inject;
 import javax.json.Json;
 import javax.json.JsonArray;
 import javax.json.JsonObject;
+import javax.json.JsonReader;
 
-import org.apache.http.client.config.RequestConfig;
 import org.apache.http.client.methods.CloseableHttpResponse;
 import org.apache.http.client.methods.HttpGet;
 import org.apache.http.client.utils.URIBuilder;
-import org.apache.http.impl.client.CloseableHttpClient;
-import org.apache.http.impl.client.HttpClients;
+import org.apache.http.impl.client.HttpClientBuilder;
 import org.apache.http.util.EntityUtils;
 import org.slf4j.Logger;
 
+/**
+ * Fetches court schedule session IDs from the Court Scheduler service using raw Apache HttpClient.
+ *
+ * <p>The CPP {@code rest-client-generator-plugin} requires a base URI with exactly eight path
+ * segments, but the court scheduler base URI has only six. Additionally, the {@code /sessions}
+ * endpoint used here is not declared in the published court scheduler RAML. Both constraints
+ * make the framework's {@code Requester} pattern inapplicable. This implementation follows the
+ * same pattern established by {@code HearingSlotsService} in {@code cpp-context-listing}.
+ */
 @ApplicationScoped
 public class CourtSchedulerService {
 
@@ -48,48 +54,18 @@ public class CourtSchedulerService {
     private static final int HTTP_OK = 200;
 
     @Inject
-    private SystemUserProvider systemUserProvider;
+    SystemUserProvider systemUserProvider;
 
     @Inject
     @Value(key = "courtscheduler.base.url", defaultValue = "http://localhost:8080/listingcourtscheduler-api/rest/courtscheduler")
-    String baseUrl;
-
-    @Inject
-    @Value(key = "courtscheduler.timeout.connect.ms", defaultValue = "5000")
-    String connectTimeoutMs;
-
-    @Inject
-    @Value(key = "courtscheduler.timeout.socket.ms", defaultValue = "10000")
-    String socketTimeoutMs;
-
-    CloseableHttpClient httpClient;
-
-    @PostConstruct
-    void init() {
-        final RequestConfig requestConfig = RequestConfig.custom()
-                .setConnectTimeout(Integer.parseInt(connectTimeoutMs))
-                .setSocketTimeout(Integer.parseInt(socketTimeoutMs))
-                .build();
-        httpClient = HttpClients.custom().setDefaultRequestConfig(requestConfig).build();
-    }
-
-    @PreDestroy
-    void close() {
-        if (httpClient != null) {
-            try {
-                httpClient.close();
-            } catch (final IOException e) {
-                LOGGER.warn("Failed to close HTTP client", e);
-            }
-        }
-    }
+    protected String baseUri;
 
     public List<String> fetchWeekCommencingSessionIds(final List<String> scheduleIds) {
         final UUID userId = systemUserProvider.getContextSystemUserId()
                 .orElseThrow(() -> new IllegalStateException("Context system user ID not available"));
 
         try {
-            final URIBuilder uriBuilder = new URIBuilder(baseUrl + SESSIONS_PATH);
+            final URIBuilder uriBuilder = new URIBuilder(baseUri + SESSIONS_PATH);
             uriBuilder.addParameter(IDS_QUERY_PARAM, join(",", scheduleIds));
 
             final HttpGet request = new HttpGet(uriBuilder.build());
@@ -97,7 +73,7 @@ public class CourtSchedulerService {
             request.addHeader(CPP_ACTION, CPP_ACTION_VALUE);
             request.addHeader(CJSCPPUID, userId.toString());
 
-            try (CloseableHttpResponse response = httpClient.execute(request)) {
+            try (CloseableHttpResponse response = execute(request)) {
                 final int statusCode = response.getStatusLine().getStatusCode();
                 if (statusCode != HTTP_OK) {
                     LOGGER.error("Unexpected status {} from court scheduler for ids: {}", statusCode, scheduleIds);
@@ -111,8 +87,15 @@ public class CourtSchedulerService {
         }
     }
 
+    private static CloseableHttpResponse execute(final HttpGet request) throws IOException {
+        return HttpClientBuilder.create().build().execute(request);
+    }
+
     private List<String> parseWeekCommencingIds(final String body, final int requestedCount) {
-        final JsonObject root = Json.createReader(new StringReader(body)).readObject();
+        final JsonObject root;
+        try (final JsonReader reader = Json.createReader(new StringReader(body))) {
+            root = reader.readObject();
+        }
         final JsonArray schedules = root.getJsonArray(COURT_SCHEDULES);
         if (schedules == null) {
             LOGGER.warn("Court scheduler response missing '{}' array for {} requested id(s)", COURT_SCHEDULES, requestedCount);

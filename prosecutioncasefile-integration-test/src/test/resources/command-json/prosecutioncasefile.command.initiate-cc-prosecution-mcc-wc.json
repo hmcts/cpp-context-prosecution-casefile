@@ -1,5 +1,6 @@
 {
   "caseDetails": {
+    "caseId": "CASE-ID",
     "dateReceived": "2018-07-10",
     "trialReceiptType": "Transfer",
     "eitherWayType": "Election of accused",

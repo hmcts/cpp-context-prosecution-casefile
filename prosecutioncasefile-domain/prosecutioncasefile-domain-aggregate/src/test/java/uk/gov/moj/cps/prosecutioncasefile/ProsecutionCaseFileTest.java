@@ -27,9 +27,16 @@ import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.greaterThan;
 import static org.hamcrest.Matchers.hasSize;
+import static org.apache.commons.lang3.StringUtils.isBlank;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.core.IsInstanceOf.instanceOf;
+import static uk.gov.moj.cpp.prosecution.casefile.validation.ProblemCode.OFFENCE_CODE_IS_INVALID;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.mockito.quality.Strictness.LENIENT;
 import static uk.gov.justice.core.courts.SummonsApprovedOutcome.summonsApprovedOutcome;
@@ -174,6 +181,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
@@ -1266,6 +1274,82 @@ public class ProsecutionCaseFileTest {
         assertThat(defendants.size(), is(2));
         assertThat(defendants.get(0).getId(), is(DEFENDANT_ID));
         assertThat(defendants.get(1).getId(), is(SECOND_DEFENDANT_ID));
+    }
+
+    @ParameterizedTest(name = "code=[{0}]")
+    @ValueSource(strings = {"", "   "})
+    public void receiveCCCase_spiCaseWithBlankOffenceCode_should_raiseDefendantValidationFailedWithInvalidOffenceCodeWithoutReferenceDataLookup(final String blankCode) {
+        final ProsecutionWithReferenceData spiCase = getProsecutionWithReferenceData(
+                of(buildDefendantWithOffenceCode(blankCode)), SPI, "C");
+
+        final List<Object> eventList = prosecutionCaseFile.receiveCCCase(spiCase, new ArrayList<>(), newArrayList(offenceDataRefDataEnricher), referenceDataQueryService).toList();
+
+        final Optional<DefendantValidationFailed> defendantValidationFailed = getFirstMatching(eventList, DefendantValidationFailed.class);
+        assertThat(defendantValidationFailed.isPresent(), is(true));
+        assertThat(defendantValidationFailed.get().getProblems().stream().map(Problem::getCode).toList(), hasItem(OFFENCE_CODE_IS_INVALID.name()));
+        verify(referenceDataQueryService, never()).retrieveOffenceData(argThat(offence -> isBlank(offence.getOffenceCode())), any());
+        verify(referenceDataQueryService, never()).retrieveOffenceDataList(argThat((List<String> codes) -> codes.stream().anyMatch(code -> isBlank(code))), any());
+    }
+
+    @MethodSource("nonSpiChannels")
+    @ParameterizedTest
+    public void receiveCCCase_nonSpiCaseWithBlankOffenceCode_should_keepReferenceDataLookup(final Channel channel) {
+        final ProsecutionWithReferenceData nonSpiCase = getProsecutionWithReferenceData(
+                of(buildDefendantWithOffenceCode("")), channel, "C");
+
+        prosecutionCaseFile.receiveCCCase(nonSpiCase, new ArrayList<>(), newArrayList(offenceDataRefDataEnricher), referenceDataQueryService).toList();
+
+        verify(referenceDataQueryService, atLeastOnce()).retrieveOffenceData(argThat(offence -> isBlank(offence.getOffenceCode())), any());
+        verify(referenceDataQueryService, atLeastOnce()).retrieveOffenceDataList(argThat((List<String> codes) -> codes.stream().anyMatch(code -> isBlank(code))), any());
+    }
+
+    @Test
+    public void receiveSjpProsecution_spiCaseWithBlankOffenceCode_should_raiseSjpValidationFailedWithoutReferenceDataLookup() {
+        final ProsecutionWithReferenceData sjpFixture = getProsecutionWithReferenceData(SPI, false);
+        final ProsecutionWithReferenceData spiSjpCase = new ProsecutionWithReferenceData(new Prosecution.Builder()
+                .withCaseDetails(sjpFixture.getProsecution().getCaseDetails())
+                .withChannel(SPI)
+                .withDefendants(of(buildDefendantWithOffenceCode("")))
+                .build());
+        spiSjpCase.setExternalId(EXTERNAL_ID);
+        spiSjpCase.setReferenceDataVO(sjpFixture.getReferenceDataVO());
+
+        final List<Object> eventList = prosecutionCaseFile.receiveSjpProsecution(spiSjpCase, new ArrayList<>(), newArrayList(offenceDataRefDataEnricher), referenceDataQueryService).toList();
+
+        assertThat(getFirstMatching(eventList, SjpValidationFailed.class).isPresent(), is(true));
+        verify(referenceDataQueryService, never()).retrieveOffenceData(argThat(offence -> isBlank(offence.getOffenceCode())), any());
+        verify(referenceDataQueryService, never()).retrieveOffenceDataList(argThat((List<String> codes) -> codes.stream().anyMatch(code -> isBlank(code))), any());
+    }
+
+    private uk.gov.moj.cpp.prosecution.casefile.json.schemas.Defendant buildDefendantWithOffenceCode(final String offenceCode) {
+        return defendant()
+                .withId(DEFENDANT_ID)
+                .withInitiationCode("C")
+                .withProsecutorDefendantReference(PROSECUTOR_DEFENDANT_REFERENCE_ONE)
+                .withIndividual(individual()
+                        .withPersonalInformation(personalInformation()
+                                .withFirstName(FORENAME)
+                                .withLastName(SURNAME).build())
+                        .withSelfDefinedInformation(selfDefinedInformation()
+                                .withDateOfBirth(BIRTH_DATE)
+                                .build())
+                        .withBailConditions("bailConditions")
+                        .build())
+                .withInitialHearing(initialHearing()
+                        .withDateOfHearing(DATE_OF_HEARING)
+                        .withCourtHearingLocation(COURT_HEARING_LOCATION)
+                        .build())
+                .withCustodyStatus(CUSTODY_STATUS)
+                .withOffences(singletonList(offence()
+                        .withOffenceId(TestConstants.OFFENCE_ID)
+                        .withOffenceSequenceNumber(1)
+                        .withArrestDate(ARREST_DATE)
+                        .withOffenceCode(offenceCode)
+                        .withOffenceCommittedDate(OFFENCE_COMMITTED_DATE)
+                        .withChargeDate(OFFENCE_CHARGE_DATE)
+                        .withOffenceDateCode(2)
+                        .build()))
+                .build();
     }
 
     @Test

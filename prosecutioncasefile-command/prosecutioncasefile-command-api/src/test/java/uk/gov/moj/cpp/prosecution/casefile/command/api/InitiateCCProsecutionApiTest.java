@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static uk.gov.justice.core.courts.IndicatedPleaValue.INDICATED_GUILTY;
@@ -311,6 +312,42 @@ public class InitiateCCProsecutionApiTest {
         final Envelope<ProsecutionWithReferenceData> prosecutionWithReferenceDataEnvelope = envelopeArgumentCaptor.getValue();
         assertThat(prosecutionWithReferenceDataEnvelope.payload().getProsecution().getDefendants(), is(ImmutableList.of(defendantWithLocation)));
         assertThat(prosecutionWithReferenceDataEnvelope.payload().getExternalId(), nullValue());
+    }
+
+    @ParameterizedTest(name = "code=[{0}]")
+    @ValueSource(strings = {"", "   "})
+    void initiateCCProsecution_spiCaseWithBlankOffenceCode_should_notLookUpOffenceAndSendNoOffenceReferenceData(final String blankCode) {
+        final Envelope<InitiateProsecution> envelope = envelope(prosecutionWithOffenceCode(blankCode, Channel.SPI));
+        when(caseDetailsEnrichmentService.enrichCaseDetails(any(), any())).thenReturn(caseDetails);
+        when(referenceDataQueryService.getProsecutorsByOuCode(any(), any())).thenReturn(NON_DVLA_PROSECUTORS_REFERENCE_DATA);
+
+        initiateCCProsecutionApi.initiateCCProsecution(envelope);
+
+        verify(referenceDataQueryService, never()).retrieveOffenceDataList(any(), any());
+        verify(sender).send(envelopeArgumentCaptor.capture());
+        final Offence actualOffence = envelopeArgumentCaptor.getValue().payload().getProsecution().getDefendants().get(0).getOffences().get(0);
+        assertThat(actualOffence.getReferenceData(), is(nullValue()));
+    }
+
+    @Test
+    void initiateCCProsecution_nonSpiCaseWithBlankOffenceCode_should_keepOffenceLookup() {
+        final Envelope<InitiateProsecution> envelope = envelope(prosecutionWithOffenceCode("", MCC));
+        when(caseDetailsEnrichmentService.enrichCaseDetails(any(), any())).thenReturn(caseDetails);
+        when(referenceDataQueryService.getProsecutorsByOuCode(any(), any())).thenReturn(NON_DVLA_PROSECUTORS_REFERENCE_DATA);
+
+        initiateCCProsecutionApi.initiateCCProsecution(envelope);
+
+        verify(referenceDataQueryService).retrieveOffenceDataList(any(), any());
+    }
+
+    private InitiateProsecution prosecutionWithOffenceCode(final String offenceCode, final Channel channel) {
+        final Offence offence = offence().withOffenceCode(offenceCode).build();
+        final Defendant defendant = defendant().withOffences(ImmutableList.of(offence)).withAddress(Address.address().build()).build();
+        return new InitiateProsecution.Builder().withCaseDetails(new CaseDetails.Builder()
+                        .withProsecutor(NON_DVLA_PROSECUTOR).withInitiationCode("O").build())
+                .withDefendants(ImmutableList.of(defendant))
+                .withChannel(channel)
+                .build();
     }
 
     @Test

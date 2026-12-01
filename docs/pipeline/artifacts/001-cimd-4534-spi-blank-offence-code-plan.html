@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- claude-artifact: created=2026-12-01 project=CIMD-4534 kind=report version=1 -->
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CIMD-4534 PCF Plan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#071210; --panel:#0c1c19; --panel-2:#103029; --edge:#1d4038;
+    --txt:#9fc7bd; --txt-hi:#e8fff7; --muted:#5f857b;
+    --teal:#2fe6b6; --teal-dim:#179e7c; --cyan:#46d6ff; --gold:#ffce5c; --done:#2fe6b6; --rose:#ff6b8a;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{background:radial-gradient(1000px 500px at 90% -10%,rgba(47,230,182,.07),transparent),var(--bg);
+    color:var(--txt);font-family:'Manrope',system-ui,sans-serif;font-size:15px;line-height:1.65}
+  .wrap{max-width:940px;margin:0 auto;padding:44px 24px 110px}
+  .mono{font-family:'JetBrains Mono',monospace}
+  code{font-family:'JetBrains Mono',monospace;font-size:12.5px;color:var(--txt-hi)}
+
+  header{margin-bottom:40px}
+  .kicker{font:700 11px/1 'JetBrains Mono',monospace;letter-spacing:3px;text-transform:uppercase;color:var(--teal-dim)}
+  h1{color:var(--txt-hi);font-size:clamp(26px,4.4vw,40px);font-weight:800;letter-spacing:-.5px;margin:12px 0 8px}
+  h2{color:var(--txt-hi);font-size:19px;margin:34px 0 12px}
+  .sub{color:var(--muted);max-width:64ch}
+
+  .overall{margin-top:24px;background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:16px 20px}
+  .overall .top{display:flex;justify-content:space-between;font-size:13px;margin-bottom:10px}
+  .overall .top b{color:var(--txt-hi)}
+  .track{height:10px;border-radius:6px;background:#0a1714;overflow:hidden;border:1px solid var(--edge)}
+  .fill{height:100%;width:0;border-radius:6px;background:linear-gradient(90deg,var(--teal-dim),var(--teal));
+    box-shadow:0 0 14px rgba(47,230,182,.5);animation:grow 1.4s ease forwards}
+  @keyframes grow{to{width:var(--w,42%)}}
+
+  .phase{position:relative;padding:0 0 14px 46px;margin-bottom:8px}
+  .phase::before{content:"";position:absolute;left:15px;top:6px;bottom:-8px;width:2px;background:var(--edge)}
+  .phase:last-child::before{display:none}
+  .phase>.pin{position:absolute;left:0;top:2px;width:32px;height:32px;border-radius:50%;background:var(--panel-2);
+    border:2px solid var(--teal-dim);display:grid;place-items:center;font:700 13px 'JetBrains Mono',monospace;color:var(--teal);z-index:2}
+  .phase.done>.pin{background:var(--teal);border-color:var(--teal);color:var(--bg)}
+  .phase.active>.pin{border-color:var(--teal);box-shadow:0 0 0 4px rgba(47,230,182,.15);animation:beat 2s infinite}
+  @keyframes beat{50%{box-shadow:0 0 0 8px rgba(47,230,182,.05)}}
+  .phase .card{background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:18px 20px;margin-left:4px}
+  .phase.active .card{border-color:var(--teal-dim)}
+  .ph-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+  .ph-head h3{font-size:17px;color:var(--txt-hi);font-weight:700}
+  .tag{font:600 10.5px/1 'JetBrains Mono',monospace;letter-spacing:.5px;padding:5px 9px;border-radius:20px;border:1px solid currentColor}
+  .tag.t{color:var(--cyan)} .tag.o{color:var(--gold)} .tag.d{color:var(--done)} .tag.now{color:var(--teal);background:rgba(47,230,182,.1)}
+  .ph-desc{color:var(--txt);font-size:14px;margin-bottom:14px}
+
+  ul.tasks{list-style:none;margin:6px 0 14px}
+  ul.tasks li{display:flex;align-items:flex-start;gap:10px;padding:6px 0;font-size:14px}
+  ul.tasks .box{width:18px;height:18px;border-radius:5px;border:1.5px solid var(--edge);flex-shrink:0;margin-top:2px;position:relative}
+  ul.tasks li.x .box{background:var(--teal);border-color:var(--teal)}
+  ul.tasks li.x .box::after{content:"✓";position:absolute;inset:0;display:grid;place-items:center;color:var(--bg);font-size:12px;font-weight:800}
+  ul.tasks li.x{color:var(--muted);text-decoration:line-through;text-decoration-color:var(--teal-dim)}
+  ul.tasks li.doing .box{border-color:var(--teal);box-shadow:0 0 0 3px rgba(47,230,182,.12)}
+
+  .milestone{display:inline-flex;align-items:center;gap:8px;margin-top:8px;color:var(--gold);font-size:13px;font-weight:600}
+  .milestone::before{content:"◆";color:var(--gold)}
+
+  .tbl-wrap{overflow-x:auto;border:1px solid var(--edge);border-radius:12px;background:var(--panel)}
+  table{border-collapse:collapse;width:100%;font-size:13.5px}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--edge);vertical-align:top}
+  th{color:var(--txt-hi);font-weight:700;background:var(--panel-2)}
+  tr:last-child td{border-bottom:none}
+  .bad{color:var(--rose);font-weight:600}
+  ul.plain{margin:8px 0 0 20px;font-size:14px}
+  ul.plain li{margin:4px 0}
+
+  footer{margin-top:44px;padding-top:16px;border-top:1px solid var(--edge);color:var(--muted);
+    font:500 12px 'JetBrains Mono',monospace;letter-spacing:1px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="kicker">Implementation Plan · CIMD-4534 · cpp-context-prosecution-casefile</div>
+    <h1>SPI cases with a missing offence code reach the error queue</h1>
+    <p class="sub">PCF side of CIMD-4534. For SPI cases only, a blank or null offence code must raise <code>OFFENCE_CODE_IS_INVALID</code> without calling reference data. CPPI, CPCI, SJP and MCC journeys must not change. No JSON schema, RAML, subscription or Liquibase change. Branch <code>dev/CIMD-4534</code>. Design doc: claude.ai/artifact/2zM82Jy3oWUpyGcVZhxrwM.</p>
+    <div class="overall" style="--w:8%">
+      <div class="top"><span>Overall progress</span><b>Plan ready · awaiting approval</b></div>
+      <div class="track"><div class="fill"></div></div>
+    </div>
+  </header>
+
+  <h2>Where a blank code breaks today (SPI path)</h2>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>#</th><th>Where</th><th>Reference-data query</th><th>Result for <code>""</code></th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td><code>InitiateCCProsecutionApi.getOffenceReferenceData</code></td><td><code>offences-list</code></td><td class="bad">Returns the whole catalogue. <code>.get(0)</code> attaches a random offence's reference data and ex-parte flag.</td></tr>
+        <tr><td>2</td><td><code>InitiateSjpProsecutionApi.getOffenceReferenceData</code></td><td><code>offences-all-versions</code></td><td class="bad">400 Bad Request. The command fails before the aggregate.</td></tr>
+        <tr><td>3</td><td><code>OffenceDataRefDataEnricher</code></td><td><code>offences-list</code></td><td class="bad">Whole catalogue copied into the case's <code>ReferenceDataVO</code>.</td></tr>
+        <tr><td>4</td><td><code>ValidationHelper.offenceReferenceDataList</code> (Code, Generic, DrugLevelMethod, DrugLevelAmount, Location, BackDuty rules)</td><td><code>offences-all-versions</code></td><td class="bad">400 Bad Request.</td></tr>
+        <tr><td>5</td><td><code>OffenceCodeValidationAndEnricherRule</code></td><td>via #4</td><td class="bad">400, or a NullPointerException on a null code.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>Phases</h2>
+
+  <div class="phase done">
+    <div class="pin">1</div>
+    <div class="card">
+      <div class="ph-head"><h3>Scope and branch</h3><span class="tag d">Done</span></div>
+      <div class="ph-desc">Scope agreed in the design doc. There are no contract changes, so Spec Validate covers only the unchanged descriptors.</div>
+      <ul class="tasks">
+        <li class="x"><span class="box"></span>Branch <code>dev/CIMD-4534</code> from <code>main</code></li>
+        <li class="x"><span class="box"></span>Confirm no schema, RAML, descriptor or Liquibase change (PCF 8-character limit stays)</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="phase active">
+    <div class="pin">2</div>
+    <div class="card">
+      <div class="ph-head"><h3>SPI flag plumbing</h3><span class="tag now">Next</span><span class="tag t mono">0.5d</span></div>
+      <div class="ph-desc">The validation context must know whether the case came from SPI. This follows the existing <code>isMCC</code> pattern. Existing constructors keep working, and new overloads default to <code>false</code>.</div>
+      <ul class="tasks">
+        <li><span class="box"></span><code>DefendantWithReferenceData</code>: add <code>isSpi</code> plus an overload. Set it in <code>ProsecutionCaseFileHelper</code> (<code>SPI.equals(channel)</code>) and on the SJP path in <code>ProsecutionCaseFile</code></li>
+        <li><span class="box"></span><code>DefendantsWithReferenceData</code>: add an <code>spi</code> flag with a setter (like <code>setCivil</code>). Set it where the channel is known, before the enrichers run</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="phase">
+    <div class="pin">3</div>
+    <div class="card">
+      <div class="ph-head"><h3>Validation guard (rows 4–5)</h3><span class="tag t mono">1d</span></div>
+      <div class="ph-desc">Tests come first. Each test must fail on an assertion before the production change.</div>
+      <ul class="tasks">
+        <li><span class="box"></span><code>ValidationHelper.offenceReferenceDataList</code>: add an <code>isSpi</code> overload. For SPI with <code>StringUtils.isBlank(code)</code>, return an empty list and do not call reference data</li>
+        <li><span class="box"></span>The six offence rules pass <code>defendantWithReferenceData.isSpi()</code></li>
+        <li><span class="box"></span><code>OffenceCodeValidationAndEnricherRule</code>: for SPI with a blank or null code, return <code>OFFENCE_CODE_IS_INVALID</code> (civil: <code>OFFENCE_CODE_NOT_SUPPORTED</code>) before any lookup or <code>.equals</code></li>
+        <li><span class="box"></span>Unit tests for SPI blank, whitespace and null codes (problem raised, <code>verifyNoInteractions</code>). Non-SPI blank calls reference data as today. The other five rules raise no extra problem</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="phase">
+    <div class="pin">4</div>
+    <div class="card">
+      <div class="ph-head"><h3>Lookups before validation (rows 1–3)</h3><span class="tag t mono">1d</span></div>
+      <div class="ph-desc">Stop the whole-catalogue lookup and the 400 before the aggregate runs. SPI only.</div>
+      <ul class="tasks">
+        <li><span class="box"></span><code>InitiateCCProsecutionApi</code>: for SPI with a blank code, skip the lookup (reference data <code>null</code>, not ex-parte)</li>
+        <li><span class="box"></span><code>InitiateSjpProsecutionApi</code>: the same for SPI SJP cases</li>
+        <li><span class="box"></span><code>OffenceDataRefDataEnricher</code>: for SPI, skip blank codes. Never add the catalogue to <code>ReferenceDataVO</code></li>
+        <li><span class="box"></span>Unit tests for each, covering SPI blank (no call) and non-SPI blank (unchanged)</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="phase">
+    <div class="pin">5</div>
+    <div class="card">
+      <div class="ph-head"><h3>Integration tests and review loop</h3><span class="tag t mono">1.5d</span></div>
+      <div class="ph-desc">Run <code>mvn clean &amp;&amp; ./runIntegrationTests.sh</code> locally (with <code>CPP_DOCKER_DIR</code> set). It must be green, and no IT may be weakened. Then run code-reviewer, qa and spec-validator until all pass.</div>
+      <ul class="tasks">
+        <li><span class="box"></span>IT: SPI CC case with a blank code is accepted, appears in the error list with <code>OFFENCE_CODE_IS_INVALID</code>, and <code>defendant-validation-failed</code> is published</li>
+        <li><span class="box"></span>IT: SPI SJP case with a blank code reaches the error list (<code>sjp-validation-failed</code>)</li>
+        <li><span class="box"></span>IT: <code>resolve-errors</code> with a valid code creates the case, and <code>validation-completed</code> is published</li>
+        <li><span class="box"></span>Regression: existing non-SPI ITs stay green unchanged</li>
+      </ul>
+      <span class="milestone">PCF PR ready. Ship before, or with, the SPI change</span>
+    </div>
+  </div>
+
+  <h2>Three-layer impact (PCF)</h2>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>Layer</th><th>Changed?</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr><td>Command side (command API, aggregate validation)</td><td>Yes</td><td>SPI-only blank-code guards. No new commands or events.</td></tr>
+        <tr><td>Event listener (viewstore)</td><td>No</td><td>The existing error events are unchanged. <code>offence_code</code> already holds <code>""</code>.</td></tr>
+        <tr><td>Event processor</td><td>No</td><td>The existing <code>defendant-validation-failed</code>, <code>sjp-validation-failed</code> and <code>validation-completed</code> drive the SPI Error activity.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>Risks</h2>
+  <ul class="plain">
+    <li>Where <code>DefendantsWithReferenceData</code> is built for the CC path. Confirm the channel is in scope there during phase 2.</li>
+    <li>Release order: PCF must be live before, or with, the SPI removal of MDI 309.</li>
+    <li>Camunda flag <code>camunda-prosecutioncasefile-events-defendant-validation-failed</code> must be on in QA (owner: developer).</li>
+  </ul>
+
+  <footer>CIMD-4534 · PCF IMPLEMENTATION PLAN v1 · 2026-12-01</footer>
+</div>
+</body>
+</html>

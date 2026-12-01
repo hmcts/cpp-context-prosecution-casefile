@@ -4,6 +4,8 @@ import static java.util.Collections.emptyList;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static uk.gov.moj.cpp.prosecution.casefile.json.schemas.OffenceReferenceData.offenceReferenceData;
 import static uk.gov.moj.cpp.prosecution.casefile.validation.ProblemCode.OFFENCE_CODE_IS_INVALID;
@@ -28,8 +30,13 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -166,6 +173,66 @@ class OffenceCodeValidationAndEnricherRuleTest {
         final ValidationResult result = offenceCodeValidationAndEnricherRule.validate(defendantWithReferenceData, referenceDataQueryService);
 
         assertThat(result.isValid(), is(true));
+    }
+
+    @Nested
+    @DisplayName("CIMD-4534: blank or missing offence code")
+    class BlankOffenceCode {
+
+        @ParameterizedTest(name = "code=[{0}]")
+        @NullSource
+        @ValueSource(strings = {"", "   "})
+        void validate_spiCaseWithBlankOffenceCode_should_raiseOffenceCodeIsInvalidWithoutCallingReferenceData(final String offenceCode) {
+            final DefendantWithReferenceData defendantWithReferenceData = getSpiDefendantWithReferenceData(offenceCode, false, true);
+
+            final ValidationResult result = offenceCodeValidationAndEnricherRule.validate(defendantWithReferenceData, referenceDataQueryService);
+
+            assertThat(result.problems().size(), is(1));
+            final Problem problem = result.problems().get(0);
+            assertThat(problem.getCode(), is(OFFENCE_CODE_IS_INVALID.name()));
+            assertThat(problem.getValues().get(0).getKey(), is(OFFENCE_CODE.getValue()));
+            assertThat(problem.getValues().get(0).getValue(), is(""));
+            assertThat(problem.getValues().get(1).getKey(), is(OFFENCE_SEQUENCE_NO.getValue()));
+            assertThat(problem.getValues().get(1).getValue(), is("1"));
+            verifyNoInteractions(referenceDataQueryService);
+        }
+
+        @Test
+        void validate_spiCivilCaseWithBlankOffenceCode_should_raiseOffenceCodeNotSupportedWithoutCallingReferenceData() {
+            final DefendantWithReferenceData defendantWithReferenceData = getSpiDefendantWithReferenceData("", true, true);
+
+            final ValidationResult result = offenceCodeValidationAndEnricherRule.validate(defendantWithReferenceData, referenceDataQueryService);
+
+            assertThat(result.problems().size(), is(1));
+            assertThat(result.problems().get(0).getCode(), is(OFFENCE_CODE_NOT_SUPPORTED.name()));
+            verifyNoInteractions(referenceDataQueryService);
+        }
+
+        @Test
+        void validate_nonSpiCaseWithBlankOffenceCode_should_keepCallingReferenceData() {
+            when(referenceDataQueryService.retrieveOffenceData(any(), any())).thenReturn(emptyList());
+            final DefendantWithReferenceData defendantWithReferenceData = getSpiDefendantWithReferenceData("", false, false);
+
+            offenceCodeValidationAndEnricherRule.validate(defendantWithReferenceData, referenceDataQueryService);
+
+            verify(referenceDataQueryService).retrieveOffenceData(any(), any());
+        }
+
+        private DefendantWithReferenceData getSpiDefendantWithReferenceData(final String offenceCode, final boolean isCivil, final boolean isSpi) {
+            final ReferenceDataVO realVO = new ReferenceDataVO();
+            realVO.setOffenceReferenceData(new ArrayList<>());
+            final CaseDetails caseDetails = CaseDetails.caseDetails().withInitiationCode("C").build();
+            final Offence offence = Offence.offence()
+                    .withOffenceId(UUID.randomUUID())
+                    .withOffenceCode(offenceCode)
+                    .withOffenceSequenceNumber(1)
+                    .build();
+            final Defendant defendant = new Defendant.Builder().withId("D1")
+                    .withOffences(Arrays.asList(offence))
+                    .withInitiationCode("C")
+                    .build();
+            return new DefendantWithReferenceData(defendant, realVO, caseDetails, false, false, false, isCivil, isSpi);
+        }
     }
 
     private DefendantWithReferenceData getMockDefendantWithReferenceData(final String offenceCode) {

@@ -24,6 +24,16 @@ public class DefendantsWithReferenceData {
         isCivil = civil;
     }
 
+    private boolean isSpi;
+
+    public boolean isSpi() {
+        return isSpi;
+    }
+
+    public void setSpi(final boolean spi) {
+        isSpi = spi;
+    }
+
     public DefendantsWithReferenceData(final List<Defendant> defendants) {
         this.defendants = defendants;
     }

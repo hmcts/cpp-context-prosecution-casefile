@@ -13,6 +13,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static uk.gov.justice.cps.prosecutioncasefile.InitialHearing.initialHearing;
 import static uk.gov.moj.cpp.prosecution.casefile.json.schemas.OffenceReferenceData.offenceReferenceData;
@@ -32,8 +33,12 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -153,6 +158,39 @@ class ValidationHelperTest {
 
         assertThat(result, is(notNullValue()));
         assertThat(result, hasSize(0));
+    }
+
+    @Nested
+    @DisplayName("CIMD-4534: blank or missing offence code")
+    class BlankOffenceCode {
+
+        @ParameterizedTest(name = "code=[{0}], civil={1}")
+        @CsvSource(value = {"'',false", "'   ',false", "NULL,false", "'',true", "NULL,true"}, nullValues = "NULL")
+        void offenceReferenceDataList_spiCaseWithBlankCode_should_returnEmptyListWithoutCallingReferenceData(final String code, final boolean isCivil) {
+            final List<OffenceReferenceData> result = ValidationHelper.offenceReferenceDataList(referenceDataQueryService, offence(code), INITIATION_CODE, isCivil, true);
+
+            assertThat(result, hasSize(0));
+            verifyNoInteractions(referenceDataQueryService);
+        }
+
+        @Test
+        void offenceReferenceDataList_nonSpiCaseWithBlankCode_should_keepCallingReferenceData() {
+            when(referenceDataQueryService.retrieveOffenceData(any(), any())).thenReturn(emptyList());
+
+            ValidationHelper.offenceReferenceDataList(referenceDataQueryService, offence(""), INITIATION_CODE, false, false);
+
+            verify(referenceDataQueryService).retrieveOffenceData(any(), eq(INITIATION_CODE));
+        }
+
+        @Test
+        void offenceReferenceDataList_spiCaseWithValidCode_should_callReferenceData() {
+            when(referenceDataQueryService.retrieveOffenceData(any(), any()))
+                    .thenReturn(singletonList(offenceReferenceData().withCjsOffenceCode(MOCK_OFFENCE_CODE).build()));
+
+            final List<OffenceReferenceData> result = ValidationHelper.offenceReferenceDataList(referenceDataQueryService, offence(MOCK_OFFENCE_CODE), INITIATION_CODE, false, true);
+
+            assertThat(result, hasSize(1));
+        }
     }
 
     @Test

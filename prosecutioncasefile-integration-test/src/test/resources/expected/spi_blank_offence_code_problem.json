@@ -1,0 +1,15 @@
+[
+  {
+    "code": "OFFENCE_CODE_IS_INVALID",
+    "values": [
+      {
+        "key": "offence_offenceCode",
+        "value": ""
+      },
+      {
+        "key": "offence_offenceSequenceNo",
+        "value": "1"
+      }
+    ]
+  }
+]

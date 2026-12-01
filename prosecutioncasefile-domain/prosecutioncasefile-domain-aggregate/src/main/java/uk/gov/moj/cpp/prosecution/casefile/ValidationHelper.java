@@ -27,6 +27,10 @@ public class ValidationHelper {
         return new CaseValidationFailed(prosecution, caseProblems, externalId, initialHearing);
     }
 
+    public static List<OffenceReferenceData> offenceReferenceDataList(final ReferenceDataQueryService referenceDataQueryService, final Offence offence, final String initiationCode, final boolean isCivil, final boolean isSpi) {
+        return offenceReferenceDataList(referenceDataQueryService, offence, initiationCode, isCivil);
+    }
+
     public static  List<OffenceReferenceData> offenceReferenceDataList (final ReferenceDataQueryService referenceDataQueryService, final Offence offence, final String initiationCode, final boolean isCivil) {
         List<OffenceReferenceData> newOffenceReferenceDataList;
         if (isCivil) {

@@ -12,14 +12,13 @@ import static uk.gov.moj.cpp.prosecution.casefile.helper.EventSelector.PUBLIC_PR
 import static uk.gov.moj.cpp.prosecution.casefile.helper.QueryHelper.verifyCaseErrors;
 import static uk.gov.moj.cpp.prosecution.casefile.helper.ValidationErrorHelper.assertErrorsExpected;
 import static uk.gov.moj.cpp.prosecution.casefile.helper.ValidationErrorHelper.queryAndVerifyCasesAreEmptyCollection;
+import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataOffencesStub.verifyNoOffenceLookupWithBlankOffenceCode;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.TestUtils.readFile;
 
-import uk.gov.justice.services.common.converter.LocalDates;
 import uk.gov.justice.services.messaging.JsonEnvelope;
 import uk.gov.moj.cpp.prosecution.casefile.helper.InitiateCCProsecutionHelper;
 import uk.gov.moj.cpp.prosecution.casefile.helper.ResolveCaseErrorsHelper;
 
-import java.time.LocalDate;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -37,7 +36,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 class SpiBlankOffenceCodeIT extends BaseIT {
 
     private static final String OFFENCE_ID = "032575aa-85e7-11e9-bc42-526af7764f64";
-    private static final String VALID_OFFENCE_CODE = "OFCODE12";
 
     private final InitiateCCProsecutionHelper initiateCCProsecutionHelper = new InitiateCCProsecutionHelper();
 
@@ -68,6 +66,7 @@ class SpiBlankOffenceCodeIT extends BaseIT {
                 withJsonPath("$.cases[0].id", equalTo(caseId.toString())),
                 withJsonPath("$.cases[0].defendants[0].offences[0].errors[0].fieldName", equalTo("offence_offenceCode")),
                 withJsonPath("$.cases[0].defendants[0].offences[0].errors[0].displayName", equalTo("OFFENCE_CODE_IS_INVALID"))));
+        verifyNoOffenceLookupWithBlankOffenceCode();
     }
 
     @Test
@@ -79,12 +78,12 @@ class SpiBlankOffenceCodeIT extends BaseIT {
 
         final String offenceCodeCorrection = readFile("command-json/prosecutioncasefile.command.resolve-errors-offence-code.json")
                 .replace("DEF_ID", defendantId)
-                .replace("OFFENCE_ID", OFFENCE_ID)
-                .replace("OFCODE12", VALID_OFFENCE_CODE);
+                .replace("OFFENCE_ID", OFFENCE_ID);
         resolveCaseErrorsHelper.submitErrorCorrections(offenceCodeCorrection, caseId.toString());
 
         assertThat(resolveCaseErrorsHelper.getPrivateEvent(caseId).isPresent(), is(true));
         queryAndVerifyCasesAreEmptyCollection(caseId);
+        verifyNoOffenceLookupWithBlankOffenceCode();
     }
 
     private String spiPayload(final UUID caseId, final String offenceCode) {
@@ -93,9 +92,6 @@ class SpiBlankOffenceCodeIT extends BaseIT {
                 .replace("CASE-ID", caseId.toString())
                 .replace("CASE-URN", caseUrn)
                 .replace("DEFENDANT_ID1", defendantId)
-                .replace("DEFENDANT_REFERENCE1", defendantId)
-                .replace("DATE_OF_HEARING", LocalDates.to(LocalDate.now().plusMonths(2)))
-                .replace("DATE_RECEIVED", LocalDates.to(LocalDate.now()))
                 .replace("EXTERNAL_ID", externalId.toString());
     }
 }

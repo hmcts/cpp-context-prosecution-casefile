@@ -49,6 +49,8 @@ import static uk.gov.moj.cpp.prosecution.casefile.stub.CreateSjpCaseStub.getSent
 import static uk.gov.moj.cpp.prosecution.casefile.stub.CreateSjpCaseStub.resetAndStubCreateSjpCase;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataOffencesStub.stubEndorsableOffencesForOffenceCode;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataOffencesStub.stubOffencesForOffenceCode;
+import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataOffencesStub.verifyNoOffenceLookupWithBlankOffenceCode;
+import static uk.gov.moj.cpp.prosecution.casefile.helper.QueryHelper.verifyCaseErrors;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataStub.stubGetCaseMarkersWithCode;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.TestUtils.readFile;
 import static uk.gov.moj.cpp.prosecution.casefile.validation.ProblemCode.ALCOHOL_DRUG_LEVEL_METHOD_INVALID;
@@ -1020,6 +1022,22 @@ public class InitiateSjpProsecutionIT extends BaseIT {
 
         queryAndVerifyCaseErrors(caseId, expectedErrorsPayload, new CustomComparator(NON_EXTENSIBLE,
                 new Customization("cases", arrayValueMatcher)));
+    }
+
+    @Test
+    public void initiateSjpProsecution_spiCaseWithBlankOffenceCode_should_appearInErrorListWithoutBlankOffenceLookup() {
+        final LocalDate dateOfBirth = now().minusYears(25);
+        final LocalDate offenceChargeDate = LocalDate.of(2000, 9, 10);
+        final LocalDate offenceCommittedDate = LocalDate.of(2018, 9, 10);
+        channel = "SPI";
+
+        initiateSjpProsecution(initiateSjpProsecutionHelper, dateOfBirth, NATIONALITY_VALID, offenceCommittedDate, offenceChargeDate, UUID.randomUUID(), "", GAEAA_01);
+
+        verifyCaseErrors(caseId, allOf(
+                withJsonPath("$.cases[0].id", equalTo(caseId.toString())),
+                withJsonPath("$.cases[0].defendants[0].offences[0].errors[0].fieldName", equalTo("offence_offenceCode")),
+                withJsonPath("$.cases[0].defendants[0].offences[0].errors[0].displayName", equalTo("OFFENCE_CODE_IS_INVALID"))));
+        verifyNoOffenceLookupWithBlankOffenceCode();
     }
 
     @Test

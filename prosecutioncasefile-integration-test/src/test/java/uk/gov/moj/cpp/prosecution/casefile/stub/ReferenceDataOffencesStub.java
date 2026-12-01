@@ -3,11 +3,15 @@ package uk.gov.moj.cpp.prosecution.casefile.stub;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.absent;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.findAll;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.matching;
 import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.apache.http.HttpStatus.SC_OK;
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.empty;
 import static uk.gov.moj.cpp.prosecution.casefile.helper.FileUtil.resourceToString;
 import static uk.gov.moj.cpp.prosecution.casefile.helper.WiremockTestHelper.waitForStubToBeReady;
 
@@ -173,5 +177,16 @@ public class ReferenceDataOffencesStub extends StubUtil {
                         .withBody(resourceToString("stub-data/referencedataoffences.offences-with-backduty.json"))));
 
         waitForStubToBeReady(REFERENCE_DATA_ACTION_QUERY_OFFENCES_URL + "?cjsoffencecodes=CA03013&date=2019-12-04", REFERENCE_DATA_ACTION_QUERY_OFFENCES_ALL_VERSIONS_MEDIA_TYPE);
+    }
+
+    /**
+     * CIMD-4534: asserts that reference data never received an offence lookup with a blank offence code
+     * (offences-list returns the whole catalogue for one; offences-all-versions returns 400).
+     */
+    public static void verifyNoOffenceLookupWithBlankOffenceCode() {
+        assertThat(findAll(getRequestedFor(urlPathEqualTo(REFERENCE_DATA_ACTION_QUERY_OFFENCES_LIST_URL))
+                .withQueryParam("cjsoffencecode", matching("^\\s*$"))), empty());
+        assertThat(findAll(getRequestedFor(urlPathEqualTo(REFERENCE_DATA_ACTION_QUERY_OFFENCES_URL))
+                .withQueryParam("cjsoffencecodes", matching("^\\s*$"))), empty());
     }
 }

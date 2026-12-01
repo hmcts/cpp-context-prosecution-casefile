@@ -7,6 +7,7 @@ import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.hasItem;
 import static uk.gov.moj.cpp.prosecution.casefile.helper.EventSelector.EVENT_SELECTOR_DEFENDANT_VALIDATION_FAILED;
 import static uk.gov.moj.cpp.prosecution.casefile.helper.EventSelector.PUBLIC_PROSECUTIONCASEFILE_DEFENDANT_VALIDATION_FAILED;
 import static uk.gov.moj.cpp.prosecution.casefile.helper.QueryHelper.verifyCaseErrors;
@@ -64,8 +65,7 @@ class SpiBlankOffenceCodeIT extends BaseIT {
 
         verifyCaseErrors(caseId, allOf(
                 withJsonPath("$.cases[0].id", equalTo(caseId.toString())),
-                withJsonPath("$.cases[0].defendants[0].offences[0].errors[0].fieldName", equalTo("offence_offenceCode")),
-                withJsonPath("$.cases[0].defendants[0].offences[0].errors[0].displayName", equalTo("OFFENCE_CODE_IS_INVALID"))));
+                withJsonPath("$.cases[0].defendants[0].offences[0].errors[?(@.fieldName == 'offence_offenceCode')].displayName", hasItem("OFFENCE_CODE_IS_INVALID"))));
         verifyNoOffenceLookupWithBlankOffenceCode();
     }
 

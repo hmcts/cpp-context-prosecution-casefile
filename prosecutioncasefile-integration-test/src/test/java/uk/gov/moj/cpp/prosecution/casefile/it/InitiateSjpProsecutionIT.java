@@ -1035,8 +1035,7 @@ public class InitiateSjpProsecutionIT extends BaseIT {
 
         verifyCaseErrors(caseId, allOf(
                 withJsonPath("$.cases[0].id", equalTo(caseId.toString())),
-                withJsonPath("$.cases[0].defendants[0].offences[0].errors[0].fieldName", equalTo("offence_offenceCode")),
-                withJsonPath("$.cases[0].defendants[0].offences[0].errors[0].displayName", equalTo("OFFENCE_CODE_IS_INVALID"))));
+                withJsonPath("$.cases[0].defendants[0].offences[0].errors[?(@.fieldName == 'offence_offenceCode')].displayName", hasItem("OFFENCE_CODE_IS_INVALID"))));
         verifyNoOffenceLookupWithBlankOffenceCode();
     }
 

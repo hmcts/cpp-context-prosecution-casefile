@@ -188,5 +188,10 @@ public class ReferenceDataOffencesStub extends StubUtil {
                 .withQueryParam("cjsoffencecode", matching("^\\s*$"))), empty());
         assertThat(findAll(getRequestedFor(urlPathEqualTo(REFERENCE_DATA_ACTION_QUERY_OFFENCES_URL))
                 .withQueryParam("cjsoffencecodes", matching("^\\s*$"))), empty());
+        // an HTTP client may drop an empty query parameter altogether, so a missing code also counts as blank
+        assertThat(findAll(getRequestedFor(urlPathEqualTo(REFERENCE_DATA_ACTION_QUERY_OFFENCES_LIST_URL))
+                .withQueryParam("cjsoffencecode", absent())), empty());
+        assertThat(findAll(getRequestedFor(urlPathEqualTo(REFERENCE_DATA_ACTION_QUERY_OFFENCES_URL))
+                .withQueryParam("cjsoffencecodes", absent())), empty());
     }
 }

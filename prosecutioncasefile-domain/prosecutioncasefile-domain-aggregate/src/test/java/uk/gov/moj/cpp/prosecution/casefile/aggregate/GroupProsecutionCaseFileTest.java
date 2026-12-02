@@ -305,7 +305,7 @@ public class GroupProsecutionCaseFileTest {
     @Test
     void shouldEnrichOnApprovalWhenNoParkedReferenceDataIsHeld() {
         groupProsecutionCaseFile.apply(GroupProsecutionRejected.groupProsecutionRejected()
-                .withGroupProsecutions(asList(buildGroupProsecutionWithReferenceData(INITIATION_CODE_FOR_SUMMONS, randomUUID(), true, URN_1, "A").getGroupProsecution()))
+                .withGroupProsecutions(asList(buildGroupProsecutionWithReferenceData(INITIATION_CODE_FOR_SUMMONS, randomUUID(), true, URN_1, LocalDate.now().minusDays(2), "A").getGroupProsecution()))
                 .withExternalId(randomUUID())
                 .withChannel(Channel.CIVIL)
                 .build());
@@ -322,9 +322,9 @@ public class GroupProsecutionCaseFileTest {
         final ReferenceDataVO referenceDataVO = new ReferenceDataVO();
         referenceDataVO.setInitiationTypes(asList(INITIATION_CODE_FOR_SUMMONS));
         referenceDataVO.setOrganisationUnitWithCourtroomReferenceData(Optional.of(OrganisationUnitWithCourtroomReferenceData.organisationUnitWithCourtroomReferenceData().build()));
-        final GroupProsecutionWithReferenceData master = buildGroupProsecutionWithReferenceData(INITIATION_CODE_FOR_SUMMONS, randomUUID(), true, URN_1, "A");
+        final GroupProsecutionWithReferenceData master = buildGroupProsecutionWithReferenceData(INITIATION_CODE_FOR_SUMMONS, randomUUID(), true, URN_1, LocalDate.now().minusDays(2), "A");
         master.setReferenceDataVO(referenceDataVO);
-        final GroupProsecutionWithReferenceData member = buildGroupProsecutionWithReferenceData(INITIATION_CODE_FOR_SUMMONS, randomUUID(), false, URN_2, "A");
+        final GroupProsecutionWithReferenceData member = buildGroupProsecutionWithReferenceData(INITIATION_CODE_FOR_SUMMONS, randomUUID(), false, URN_2, LocalDate.now().minusDays(2), "A");
         member.setReferenceDataVO(referenceDataVO);
         return GroupCasesParkedForApproval.groupCasesParkedForApproval()
                 .withApplicationId(randomUUID())
@@ -501,7 +501,7 @@ public class GroupProsecutionCaseFileTest {
         final GroupProsecutionList groupProsecutionList = new GroupProsecutionList(groupProsecutionWithReferenceDataList);
         groupProsecutionList.setChannel(Channel.CIVIL);
 
-        final Stream<Object> eventStream = groupProsecutionCaseFile.receiveGroupProsecution(groupProsecutionList, new ArrayList<>(), new ArrayList<>(), referenceDataQueryService);
+        final Stream<Object> eventStream = groupProsecutionCaseFile.receiveGroupProsecution(evaluate(groupProsecutionList, new ArrayList<>(), new ArrayList<>(), referenceDataQueryService));
         final Object object = eventStream.findFirst().get();
         assertThat(object, is(instanceOf(GroupCasesReceived.class)));
     }

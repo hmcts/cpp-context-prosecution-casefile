@@ -5,6 +5,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
+import static org.apache.http.HttpStatus.SC_INTERNAL_SERVER_ERROR;
 import static org.apache.http.HttpStatus.SC_OK;
 
 public class CourtSchedulerStub extends StubUtil {
@@ -19,6 +20,13 @@ public class CourtSchedulerStub extends StubUtil {
                 .willReturn(aResponse()
                         .withStatus(SC_OK)
                         .withHeader("Content-Type", "application/json")
-                        .withBody("{\"courtSchedules\":[{\"id\":\"" + scheduleId + "\",\"isWeekCommencing\":true}]}")));
+                        .withBody("{\"courtSchedules\":[{\"courtScheduleId\":\"" + scheduleId + "\",\"isWeekCommencing\":true}]}")));
+    }
+
+    public static void stubGetSessionsReturns500() {
+        stubFor(get(urlPathEqualTo(SESSIONS_PATH))
+                .withHeader(ACCEPT_HEADER, equalTo(ACCEPT_VALUE))
+                .willReturn(aResponse()
+                        .withStatus(SC_INTERNAL_SERVER_ERROR)));
     }
 }

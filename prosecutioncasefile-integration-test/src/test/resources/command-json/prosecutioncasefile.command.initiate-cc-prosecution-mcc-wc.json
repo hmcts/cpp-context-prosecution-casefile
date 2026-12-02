@@ -141,11 +141,11 @@
       "11",
       "3"
     ],
-    "earliestStartDateTime": "2029-10-07T09:00:00.000Z",
+    "earliestStartDateTime": "2029-10-08T09:00:00.000Z",
     "bookedSlots": [
       {
         "courtScheduleId": "4e9fb0d4-5731-45fa-9c8d-1a5d57a2a5f8",
-        "startTime": "2029-10-07T09:00:00.000Z",
+        "startTime": "2029-10-08T09:00:00.000Z",
         "duration": 30,
         "session": "AM",
         "oucode": "B01LY00",

@@ -79,6 +79,14 @@ public abstract class AbstractTestHelper {
         assertThat(response.getStatus(), is(Response.Status.ACCEPTED.getStatusCode()));
     }
 
+    protected void makePostCallExpectingInternalServerError(String url, String mediaType, String payload) {
+        UUID userId = UUID.fromString(USER_ID);
+        MultivaluedMap<String, Object> map = new MultivaluedHashMap<>();
+        map.add(HeaderConstants.USER_ID, userId.toString());
+        Response response = restClient.postCommand(url, mediaType, payload, map);
+        assertThat(response.getStatus(), is(Response.Status.INTERNAL_SERVER_ERROR.getStatusCode()));
+    }
+
     protected void makePostCallWithBadRequest(String url, String mediaType, String payload) {
         UUID userId = UUID.fromString(USER_ID);
         LOGGER.info("Post call made: \n\n\tURL = {} \n\tMedia type = {} \n\tPayload = {}\n\n", url, mediaType, payload);

@@ -408,6 +408,30 @@ public class InitiateCCProsecutionHelper extends AbstractTestHelper {
                 payload);
     }
 
+    public void initiateCCProsecutionExpectingInternalServerError(final String payload) {
+        makePostCallExpectingInternalServerError(getWriteUrl("/cc-prosecution"),
+                "application/vnd.prosecutioncasefile.command.initiate-cc-prosecution+json",
+                payload);
+    }
+
+    public void verifyWeekCommencingDateInProgressionCommand(final String containedString, final String expectedStartDate) {
+        await().timeout(35, SECONDS)
+                .pollInterval(500, MILLISECONDS)
+                .pollDelay(500, MILLISECONDS)
+                .until(
+                        () -> findAll(postRequestedFor(urlMatching("/progression-service/command/api/rest/progression/initiatecourtproceedings"))
+                                .withRequestBody(containing(containedString))).size(), is(1));
+
+        final JsonObject jsonObject;
+        try (final JsonReader jsonReader = createReader(new StringReader(getLastLoggedRequest(containedString)))) {
+            jsonObject = jsonReader.readObject();
+        }
+        final String actualPayload = new DefaultJsonObjectEnvelopeConverter().extractPayloadFromEnvelope(jsonObject).toString();
+        assertThat(actualPayload, isJson(withJsonPath(
+                "$.initiateCourtProceedings.listHearingRequests[0].weekCommencingDate.startDate",
+                is(expectedStartDate))));
+    }
+
     public void initiateSummonsCaseForChannelAndVerifyApplicationCreatedInstead(final Channel channel, final String payloadPath, final String expectedPayloadPath) {
         whenInitiateSummonsCaseIsRaisedByChannel(channel, payloadPath);
 

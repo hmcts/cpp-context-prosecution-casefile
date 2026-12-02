@@ -1,22 +1,26 @@
 package uk.gov.moj.cpp.prosecution.casefile.command.api.service;
 
-import static java.util.Arrays.asList;
 import static java.util.Collections.singletonList;
 import static java.util.Optional.of;
 import static org.hamcrest.MatcherAssert.assertThat;
-import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import uk.gov.justice.services.common.converter.StringToJsonObjectConverter;
 import uk.gov.justice.services.core.dispatcher.SystemUserProvider;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 import java.util.UUID;
+
+import javax.json.Json;
+import javax.json.JsonObject;
+import javax.ws.rs.core.Response;
 
 import org.apache.http.StatusLine;
 import org.apache.http.client.methods.CloseableHttpResponse;
@@ -39,9 +43,12 @@ class CourtSchedulerServiceTest {
 
     private static final String BASE_URI = "http://localhost:8080/listingcourtscheduler-api/rest/courtscheduler";
     private static final UUID SYSTEM_USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
+    private static final String BODY = "{\"courtSchedules\":[{\"courtScheduleId\":\"id-1\",\"isWeekCommencing\":true}]}";
 
     @Mock
     private SystemUserProvider systemUserProvider;
+    @Mock
+    private StringToJsonObjectConverter stringToJsonObjectConverter;
     @Mock
     private HttpClientBuilder httpClientBuilder;
     @Mock
@@ -57,133 +64,74 @@ class CourtSchedulerServiceTest {
     @BeforeEach
     void setUp() {
         courtSchedulerService.baseUri = BASE_URI;
+        courtSchedulerService.connectTimeoutMs = "5000";
+        courtSchedulerService.socketTimeoutMs = "10000";
         when(systemUserProvider.getContextSystemUserId()).thenReturn(of(SYSTEM_USER_ID));
     }
 
-    private String schedulesJson(final String id, final boolean weekCommencing) {
-        return "{\"courtSchedules\":[{\"id\":\"" + id + "\",\"isWeekCommencing\":" + weekCommencing + "}]}";
-    }
-
     @Nested
-    class FetchWeekCommencingSessionIds {
+    class GetCourtSchedulesById {
 
         @Test
-        void withWeekCommencingTrue_shouldReturnScheduleId() throws Exception {
-            final String scheduleId = "schedule-id-1";
+        void with200Status_shouldReturnOkResponseWithJsonObjectEntity() throws Exception {
+            final JsonObject expectedJson = Json.createObjectBuilder()
+                    .add("courtSchedules", Json.createArrayBuilder().build())
+                    .build();
 
             try (MockedStatic<HttpClientBuilder> mockedStatic = Mockito.mockStatic(HttpClientBuilder.class)) {
                 mockedStatic.when(HttpClientBuilder::create).thenReturn(httpClientBuilder);
+                when(httpClientBuilder.setDefaultRequestConfig(any())).thenReturn(httpClientBuilder);
                 when(httpClientBuilder.build()).thenReturn(httpClient);
                 when(httpClient.execute(any(HttpGet.class))).thenReturn(httpResponse);
                 when(httpResponse.getStatusLine()).thenReturn(statusLine);
                 when(statusLine.getStatusCode()).thenReturn(200);
-                when(httpResponse.getEntity()).thenReturn(new StringEntity(schedulesJson(scheduleId, true), StandardCharsets.UTF_8));
+                when(httpResponse.getEntity()).thenReturn(new StringEntity(BODY, StandardCharsets.UTF_8));
+                when(stringToJsonObjectConverter.convert(eq(BODY))).thenReturn(expectedJson);
 
-                final List<String> result = courtSchedulerService.fetchWeekCommencingSessionIds(singletonList(scheduleId));
+                final Response result = courtSchedulerService.getCourtSchedulesById(singletonList("id-1"));
 
-                assertThat(result, contains(scheduleId));
+                assertThat(result.getStatus(), is(200));
+                assertThat(result.getEntity(), is(expectedJson));
+                verify(httpClientBuilder).setDefaultRequestConfig(argThat(c ->
+                        c.getConnectTimeout() == 5000
+                        && c.getConnectionRequestTimeout() == 5000
+                        && c.getSocketTimeout() == 10000));
+                verify(httpClient).close();
                 verify(httpResponse).close();
             }
         }
 
         @Test
-        void withWeekCommencingFalse_shouldReturnEmptyList() throws Exception {
+        void withNon200Status_shouldReturnInternalServerErrorResponse() throws Exception {
             try (MockedStatic<HttpClientBuilder> mockedStatic = Mockito.mockStatic(HttpClientBuilder.class)) {
                 mockedStatic.when(HttpClientBuilder::create).thenReturn(httpClientBuilder);
-                when(httpClientBuilder.build()).thenReturn(httpClient);
-                when(httpClient.execute(any(HttpGet.class))).thenReturn(httpResponse);
-                when(httpResponse.getStatusLine()).thenReturn(statusLine);
-                when(statusLine.getStatusCode()).thenReturn(200);
-                when(httpResponse.getEntity()).thenReturn(new StringEntity(schedulesJson("schedule-id-1", false), StandardCharsets.UTF_8));
-
-                final List<String> result = courtSchedulerService.fetchWeekCommencingSessionIds(singletonList("schedule-id-1"));
-
-                assertTrue(result.isEmpty());
-                verify(httpResponse).close();
-            }
-        }
-
-        @Test
-        void withMultipleSchedules_shouldReturnOnlyWeekCommencingIds() throws Exception {
-            final String id1 = "schedule-id-1";
-            final String id2 = "schedule-id-2";
-            final String body = "{\"courtSchedules\":["
-                    + "{\"id\":\"" + id1 + "\",\"isWeekCommencing\":true},"
-                    + "{\"id\":\"" + id2 + "\",\"isWeekCommencing\":false}]}";
-
-            try (MockedStatic<HttpClientBuilder> mockedStatic = Mockito.mockStatic(HttpClientBuilder.class)) {
-                mockedStatic.when(HttpClientBuilder::create).thenReturn(httpClientBuilder);
-                when(httpClientBuilder.build()).thenReturn(httpClient);
-                when(httpClient.execute(any(HttpGet.class))).thenReturn(httpResponse);
-                when(httpResponse.getStatusLine()).thenReturn(statusLine);
-                when(statusLine.getStatusCode()).thenReturn(200);
-                when(httpResponse.getEntity()).thenReturn(new StringEntity(body, StandardCharsets.UTF_8));
-
-                final List<String> result = courtSchedulerService.fetchWeekCommencingSessionIds(asList(id1, id2));
-
-                assertThat(result, contains(id1));
-                verify(httpResponse).close();
-            }
-        }
-
-        @Test
-        void withEmptyCourtSchedules_shouldReturnEmptyList() throws Exception {
-            try (MockedStatic<HttpClientBuilder> mockedStatic = Mockito.mockStatic(HttpClientBuilder.class)) {
-                mockedStatic.when(HttpClientBuilder::create).thenReturn(httpClientBuilder);
-                when(httpClientBuilder.build()).thenReturn(httpClient);
-                when(httpClient.execute(any(HttpGet.class))).thenReturn(httpResponse);
-                when(httpResponse.getStatusLine()).thenReturn(statusLine);
-                when(statusLine.getStatusCode()).thenReturn(200);
-                when(httpResponse.getEntity()).thenReturn(new StringEntity("{\"courtSchedules\":[]}", StandardCharsets.UTF_8));
-
-                final List<String> result = courtSchedulerService.fetchWeekCommencingSessionIds(singletonList("some-id"));
-
-                assertTrue(result.isEmpty());
-                verify(httpResponse).close();
-            }
-        }
-
-        @Test
-        void withMissingCourtSchedulesKey_shouldReturnEmptyList() throws Exception {
-            try (MockedStatic<HttpClientBuilder> mockedStatic = Mockito.mockStatic(HttpClientBuilder.class)) {
-                mockedStatic.when(HttpClientBuilder::create).thenReturn(httpClientBuilder);
-                when(httpClientBuilder.build()).thenReturn(httpClient);
-                when(httpClient.execute(any(HttpGet.class))).thenReturn(httpResponse);
-                when(httpResponse.getStatusLine()).thenReturn(statusLine);
-                when(statusLine.getStatusCode()).thenReturn(200);
-                when(httpResponse.getEntity()).thenReturn(new StringEntity("{}", StandardCharsets.UTF_8));
-
-                final List<String> result = courtSchedulerService.fetchWeekCommencingSessionIds(singletonList("some-id"));
-
-                assertTrue(result.isEmpty());
-                verify(httpResponse).close();
-            }
-        }
-
-        @Test
-        void withNon200Status_shouldThrowCourtSchedulerUnavailableException() throws Exception {
-            try (MockedStatic<HttpClientBuilder> mockedStatic = Mockito.mockStatic(HttpClientBuilder.class)) {
-                mockedStatic.when(HttpClientBuilder::create).thenReturn(httpClientBuilder);
+                when(httpClientBuilder.setDefaultRequestConfig(any())).thenReturn(httpClientBuilder);
                 when(httpClientBuilder.build()).thenReturn(httpClient);
                 when(httpClient.execute(any(HttpGet.class))).thenReturn(httpResponse);
                 when(httpResponse.getStatusLine()).thenReturn(statusLine);
                 when(statusLine.getStatusCode()).thenReturn(503);
+                when(httpResponse.getEntity()).thenReturn(new StringEntity("", StandardCharsets.UTF_8));
 
-                assertThrows(CourtSchedulerUnavailableException.class,
-                        () -> courtSchedulerService.fetchWeekCommencingSessionIds(singletonList("id-1")));
+                final Response result = courtSchedulerService.getCourtSchedulesById(singletonList("id-1"));
+
+                assertThat(result.getStatus(), is(500));
+                verify(httpClient).close();
                 verify(httpResponse).close();
             }
         }
 
         @Test
-        void withIoException_shouldThrowCourtSchedulerUnavailableException() throws Exception {
+        void withIoException_shouldReturnInternalServerErrorResponse() throws Exception {
             try (MockedStatic<HttpClientBuilder> mockedStatic = Mockito.mockStatic(HttpClientBuilder.class)) {
                 mockedStatic.when(HttpClientBuilder::create).thenReturn(httpClientBuilder);
+                when(httpClientBuilder.setDefaultRequestConfig(any())).thenReturn(httpClientBuilder);
                 when(httpClientBuilder.build()).thenReturn(httpClient);
                 when(httpClient.execute(any(HttpGet.class))).thenThrow(new IOException("connection refused"));
 
-                assertThrows(CourtSchedulerUnavailableException.class,
-                        () -> courtSchedulerService.fetchWeekCommencingSessionIds(singletonList("id-1")));
+                final Response result = courtSchedulerService.getCourtSchedulesById(singletonList("id-1"));
+
+                assertThat(result.getStatus(), is(500));
+                verify(httpClient).close();
             }
         }
     }

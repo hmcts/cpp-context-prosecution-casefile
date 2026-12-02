@@ -43,6 +43,7 @@ import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataStub.stubGet
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataStub.stubGetOrganisationUnitsReturnsMag;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataStub.stubGetPoliceForces;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.CourtSchedulerStub.stubGetSessionsIsWeekCommencing;
+import static uk.gov.moj.cpp.prosecution.casefile.stub.CourtSchedulerStub.stubGetSessionsReturns500;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.TestUtils.readFile;
 
 import uk.gov.justice.services.common.converter.LocalDates;
@@ -295,6 +296,21 @@ public class InitiateCCProsecutionIT extends BaseIT {
                         withJsonPath("$.caseId", is(caseId.toString())),
                         withJsonPath("$.prosecutorCaseReference", notNullValue())
                 ))));
+
+        initiateCCProsecutionHelper.verifyWeekCommencingDateInProgressionCommand(defendantId1, "2029-10-08");
+    }
+
+    @Test
+    void initiateCCProsecutionForMCCWithWeekCommencing_courtSchedulerUnavailable_shouldReturn500() {
+
+        stubGetOrganisationUnitWithOneCourtroomForCrown();
+        stubGetSessionsReturns500();
+
+        final String staticPayLoad = readFile("command-json/prosecutioncasefile.command.initiate-cc-prosecution-mcc-wc.json");
+        final String ccPayLoad = replaceValuesForMCC(staticPayLoad);
+
+        final InitiateCCProsecutionHelper initiateCCProsecutionHelper = new InitiateCCProsecutionHelper();
+        initiateCCProsecutionHelper.initiateCCProsecutionExpectingInternalServerError(ccPayLoad);
     }
 
     @Test

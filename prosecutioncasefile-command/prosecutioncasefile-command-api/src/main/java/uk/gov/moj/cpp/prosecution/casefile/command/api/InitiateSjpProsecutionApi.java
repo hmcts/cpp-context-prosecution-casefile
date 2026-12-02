@@ -3,10 +3,12 @@ package uk.gov.moj.cpp.prosecution.casefile.command.api;
 import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
 import static java.util.Optional.ofNullable;
+import static org.apache.commons.lang3.StringUtils.isBlank;
 import static org.apache.commons.lang3.StringUtils.isWhitespace;
 import static uk.gov.justice.services.core.annotation.Component.COMMAND_API;
 import static uk.gov.justice.services.messaging.Envelope.envelopeFrom;
 import static uk.gov.justice.services.messaging.Envelope.metadataFrom;
+import static uk.gov.moj.cpp.prosecution.casefile.json.schemas.Channel.SPI;
 import static uk.gov.moj.cpp.prosecution.casefile.json.schemas.Prosecution.prosecution;
 import static uk.gov.moj.cpp.prosecution.casefile.refdata.defendant.OffenceLocationHelper.getOffenceLocation;
 
@@ -71,6 +73,7 @@ public class InitiateSjpProsecutionApi {
         final DefendantsWithReferenceData defendantsWithReferenceData = prosecutorWithReferenceData.getReferenceData() == null ?
                 new DefendantsWithReferenceData(initiateProsecution.getDefendants()) :
                 new DefendantsWithReferenceData(initiateProsecution.getDefendants(), prosecutorWithReferenceData.getReferenceData().getShortName());
+        defendantsWithReferenceData.setSpi(SPI.equals(initiateProsecution.getChannel()));
         defendantRefDataEnrichers.forEach(x -> x.enrich(defendantsWithReferenceData));
 
         final Prosecution sjpProsecution = prosecution()
@@ -220,7 +223,8 @@ public class InitiateSjpProsecutionApi {
             vehicleRegistrationMark = offence.getVehicleRelatedOffence().getVehicleRegistrationMark();
         }
 
-        final OffenceReferenceData offenceReferenceData = getOffenceReferenceData(offence, initiationCode);
+        // CIMD-4534: a blank SPI offence code goes to the SPI error queue; reference data rejects an empty code with 400
+        final OffenceReferenceData offenceReferenceData = SPI.equals(channel) && isBlank(offence.getOffenceCode()) ? null : getOffenceReferenceData(offence, initiationCode);
         return Offence.offence()
                 .withAlcoholRelatedOffence(offence.getAlcoholRelatedOffence())
                 .withAppliedCompensation(offence.getAppliedCompensation())

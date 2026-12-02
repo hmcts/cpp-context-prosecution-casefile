@@ -15,6 +15,7 @@ public class DefendantWithReferenceData {
     private final boolean isMCC ;
     private final boolean isInactiveMigratedCase;
     private boolean isCivil;
+    private final boolean isSpi;
 
 
 
@@ -25,9 +26,15 @@ public class DefendantWithReferenceData {
         this.isMCCWithListNewHearing = false;
         this.isMCC = false;
         this.isInactiveMigratedCase = false;
+        this.isSpi = false;
     }
 
     public DefendantWithReferenceData(final Defendant defendant, ReferenceDataVO referenceDataVO, CaseDetails caseDetails, boolean  isMCCWithListNewHearing, boolean isMCC, final boolean isInactiveMigratedCase, final boolean isCivil) {
+        this(defendant, referenceDataVO, caseDetails, isMCCWithListNewHearing, isMCC, isInactiveMigratedCase, isCivil, false);
+    }
+
+    @SuppressWarnings("squid:S00107")
+    public DefendantWithReferenceData(final Defendant defendant, ReferenceDataVO referenceDataVO, CaseDetails caseDetails, boolean  isMCCWithListNewHearing, boolean isMCC, final boolean isInactiveMigratedCase, final boolean isCivil, final boolean isSpi) {
         this.defendant = defendant;
         this.referenceDataVO = referenceDataVO;
         this.caseDetails = caseDetails;
@@ -35,6 +42,7 @@ public class DefendantWithReferenceData {
         this.isMCC = isMCC;
         this.isInactiveMigratedCase = isInactiveMigratedCase;
         this.isCivil = isCivil;
+        this.isSpi = isSpi;
     }
 
     public Defendant getDefendant() {
@@ -63,5 +71,9 @@ public class DefendantWithReferenceData {
 
     public boolean isCivil() {
         return isCivil;
+    }
+
+    public boolean isSpi() {
+        return isSpi;
     }
 }

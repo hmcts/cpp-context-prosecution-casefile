@@ -10,6 +10,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.core.IsInstanceOf.instanceOf;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -443,6 +444,28 @@ public class ProsecutionCaseFileErrorCorrectionTest {
 
         ProsecutionDefendantsAdded prosecutionDefendantsAdded = (ProsecutionDefendantsAdded) eventList.get(1);
         assertThat(prosecutionDefendantsAdded.getChannel(), is(SPI));
+    }
+
+    @Test
+    public void receiveErrorCorrections_spiDefendantWithheldAfterCaseReceived_should_flagEnricherInputAsSpi() {
+        prosecutionCaseFile.receiveCCCase(getProsecutionWithReferenceDataNoErrors(DEFENDANT_ID),
+                caseRefDataEnrichers,
+                defendantRefDataEnrichers,
+                referenceDataQueryService);
+        prosecutionCaseFile.addErrorCorrectedDefendantsForSPI(CASE_ID, randomUUID(), getDefendantsWithInvalidDateOfHearingAndChargeDateRefData(), referenceDataQueryService, false)
+                .collect(Collectors.toList());
+
+        prosecutionCaseFile.receiveErrorCorrections(correctedFields,
+                objectToJsonObjectConverter,
+                jsonObjectToObjectConverter,
+                caseRefDataEnrichers,
+                defendantRefDataEnrichers,
+                referenceDataQueryService).collect(Collectors.toList());
+
+        final ArgumentCaptor<DefendantsWithReferenceData> enricherInput = ArgumentCaptor.forClass(DefendantsWithReferenceData.class);
+        verify(organisationUnitWithCourtroomRefDataEnricher, atLeastOnce()).enrich(enricherInput.capture());
+        final List<DefendantsWithReferenceData> allEnricherInputs = enricherInput.getAllValues();
+        assertThat(allEnricherInputs.get(allEnricherInputs.size() - 1).isSpi(), is(true));
     }
 
     @Test

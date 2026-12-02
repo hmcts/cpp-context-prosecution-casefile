@@ -11,6 +11,7 @@ import static uk.gov.justice.services.core.annotation.Component.COMMAND_API;
 import static uk.gov.justice.services.messaging.Envelope.envelopeFrom;
 import static uk.gov.justice.services.messaging.Envelope.metadataFrom;
 import static uk.gov.moj.cpp.prosecution.casefile.json.schemas.Channel.MCC;
+import static uk.gov.moj.cpp.prosecution.casefile.json.schemas.Channel.SPI;
 import static uk.gov.moj.cpp.prosecution.casefile.json.schemas.HearingDateTimeType.FIXED;
 import static uk.gov.moj.cpp.prosecution.casefile.json.schemas.HearingDateTimeType.WEEK_COMMENCING;
 import static uk.gov.moj.cpp.prosecution.casefile.plea.json.schemas.PleaType.GUILTY;
@@ -205,7 +206,8 @@ public class InitiateCCProsecutionApi {
         }
 
         Optional<String> sowRef = isCivil ? Optional.of(SOW_REF_VALUE) : Optional.empty();
-        final OffenceReferenceData offenceReferenceData = getOffenceReferenceData(offence, sowRef);
+        // CIMD-4534: a blank SPI offence code goes to the SPI error queue; looking it up would return the whole offence list
+        final OffenceReferenceData offenceReferenceData = isSpiOffenceWithBlankCode(channel, offence) ? null : getOffenceReferenceData(offence, sowRef);
 
         boolean isExParte = (nonNull(offenceReferenceData) && nonNull(offenceReferenceData.getExParte())) && offenceReferenceData.getExParte();
 
@@ -267,6 +269,10 @@ public class InitiateCCProsecutionApi {
             }
         }
         return offenceCommittedDate;
+    }
+
+    private static boolean isSpiOffenceWithBlankCode(final Channel channel, final Offence offence) {
+        return SPI.equals(channel) && isBlank(offence.getOffenceCode());
     }
 
     private OffenceReferenceData getOffenceReferenceData(final Offence offence, final Optional<String> sowRef) {

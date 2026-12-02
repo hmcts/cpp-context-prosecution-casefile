@@ -224,7 +224,7 @@ public class ProsecutionCaseFileHelper {
         final List<DefendantProblem> defendantErrors = new ArrayList<>();
 
         defendantsWithReferenceData.getDefendants().forEach(defendant -> {
-            final DefendantWithReferenceData defendantWithReferenceData = new DefendantWithReferenceData(defendant, defendantsWithReferenceData.getReferenceDataVO(), defendantsWithReferenceData.getCaseDetails(), isMCCWithListNewHearing, MCC.equals(channel), isInactiveMigratedCase, defendantsWithReferenceData.isCivil());
+            final DefendantWithReferenceData defendantWithReferenceData = new DefendantWithReferenceData(defendant, defendantsWithReferenceData.getReferenceDataVO(), defendantsWithReferenceData.getCaseDetails(), isMCCWithListNewHearing, MCC.equals(channel), isInactiveMigratedCase, defendantsWithReferenceData.isCivil(), SPI.equals(channel));
             final String defendantInitiationCode = defendant.getInitiationCode();
             final String initiationCode = defendantInitiationCode != null && isValidInitiationCode(defendantInitiationCode) ? defendant.getInitiationCode() : caseDetails.getInitiationCode();
 
@@ -294,6 +294,7 @@ public class ProsecutionCaseFileHelper {
         if (nonNull(prosecutionWithReferenceData.getProsecution().getIsCivil())) {
             defendantsWithReferenceData.setCivil(prosecutionWithReferenceData.getProsecution().getIsCivil());
         }
+        defendantsWithReferenceData.setSpi(SPI.equals(prosecutionWithReferenceData.getProsecution().getChannel()));
 
         defendantRefDataEnrichers.forEach(x -> x.enrich(defendantsWithReferenceData));
         return defendantsWithReferenceData;

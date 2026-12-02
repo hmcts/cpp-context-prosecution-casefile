@@ -4,8 +4,11 @@ import static java.util.Arrays.asList;
 import static java.util.Collections.singletonList;
 import static java.util.UUID.randomUUID;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.nullValue;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.skyscreamer.jsonassert.JSONAssert.assertEquals;
@@ -33,12 +36,14 @@ import uk.gov.moj.cpp.prosecution.casefile.json.schemas.CaseDetails;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.OffenceReferenceData;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.ReferenceDataCountryNationality;
 import uk.gov.moj.cpp.prosecution.casefile.refdata.defendant.DefendantRefDataEnricher;
+import uk.gov.moj.cpp.prosecution.casefile.refdata.defendant.OffenceDataRefDataEnricher;
 import uk.gov.moj.cpp.prosecution.casefile.refdata.proscase.CaseRefDataEnricher;
 import uk.gov.moj.cpp.prosecution.casefile.service.ReferenceDataQueryService;
 import uk.gov.moj.cps.prosecutioncasefile.command.api.InitiateProsecution;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import javax.enterprise.inject.Instance;
 import javax.json.JsonObject;
@@ -46,6 +51,8 @@ import javax.json.JsonObject;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.InjectMocks;
@@ -191,6 +198,48 @@ public class InitiateSjpProsecutionApiTest {
     @Test
     public void shouldInitiateSjpProsecutionWithGivenOffenceLocationWhenChannelIsSPI() throws Exception {
         shouldInitiateSjpProsecution("json/initiateSjpProsecutionWithGivenOffenceLocation.json", "json/initiate-sjp-prosecution-with-given-offence-location-spi.json", "SPI");
+    }
+
+    @ParameterizedTest(name = "code=[{0}]")
+    @ValueSource(strings = {"", "   "})
+    public void initiateSjpProsecution_spiCaseWithBlankOffenceCode_should_notLookUpOffenceAndSendNoOffenceReferenceData(final String blankCode) throws Exception {
+        final Envelope<ProsecutionWithReferenceData> sentEnvelope = initiateSjpProsecutionWithOffenceCode(blankCode, "SPI");
+
+        verify(referenceDataQueryService, never()).retrieveOffenceData(any(), any());
+        verify(referenceDataQueryService, never()).retrieveOffenceDataList(any(), any());
+        assertThat(sentEnvelope.payload().getProsecution().getDefendants().get(0).getOffences().get(0).getReferenceData(), is(nullValue()));
+    }
+
+    @Test
+    public void initiateSjpProsecution_nonSpiCaseWithBlankOffenceCode_should_keepOffenceLookup() throws Exception {
+        initiateSjpProsecutionWithOffenceCode("", "CPPI");
+
+        verify(referenceDataQueryService).retrieveOffenceData(any(), any());
+        verify(referenceDataQueryService).retrieveOffenceDataList(any(), any());
+    }
+
+    private Envelope<ProsecutionWithReferenceData> initiateSjpProsecutionWithOffenceCode(final String offenceCode, final String channel) throws Exception {
+        final String payload = resourceToString("json/initiateSjpProsecutionWithGivenOffenceLocation.json", channel)
+                .replace("\"offenceCode\": \"OFCODE12\"", "\"offenceCode\": \"" + offenceCode + "\"");
+        final InitiateProsecution inputPayload = OBJECT_MAPPER.readValue(payload, InitiateProsecution.class);
+        when(caseDetailsEnrichmentService.enrichCaseDetails(any(), any())).thenReturn(CaseDetails.caseDetails().build());
+        when(idGenerator.generateId()).thenReturn(UUID.fromString(UUID_IN_TEST));
+        applyRealOffenceDataEnricher();
+
+        initiateSjpProsecutionApi.initiateSjpProsecution(envelopeFrom(metadataFor("prosecutioncasefile.command.initiate-sjp-prosecution"), inputPayload));
+
+        verify(sender).send(envelopeCaptor.capture());
+        return envelopeCaptor.getValue();
+    }
+
+    @SuppressWarnings("unchecked")
+    private void applyRealOffenceDataEnricher() {
+        final OffenceDataRefDataEnricher offenceDataRefDataEnricher = new OffenceDataRefDataEnricher();
+        setField(offenceDataRefDataEnricher, "referenceDataQueryService", referenceDataQueryService);
+        doAnswer(invocation -> {
+            ((Consumer<DefendantRefDataEnricher>) invocation.getArgument(0)).accept(offenceDataRefDataEnricher);
+            return null;
+        }).when(defendantRefDataEnrichers).forEach(any());
     }
 
     private void shouldInitiateSjpProsecution(final String inputPayloadPath, final String expectedPayloadPath, final String channel) throws Exception {

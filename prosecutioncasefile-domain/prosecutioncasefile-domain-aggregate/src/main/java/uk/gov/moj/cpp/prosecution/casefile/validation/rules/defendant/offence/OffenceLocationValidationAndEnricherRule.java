@@ -58,7 +58,7 @@ public class OffenceLocationValidationAndEnricherRule implements ValidationRule<
                 return getProblemForOffence(offence, offence.getOffenceLocation());
             }
 
-            final List<OffenceReferenceData> newOffenceReferenceDataList = offenceReferenceDataList(referenceDataQueryService, offence, initiationCode, defendantWithReferenceData.isCivil()).stream()
+            final List<OffenceReferenceData> newOffenceReferenceDataList = offenceReferenceDataList(referenceDataQueryService, offence, initiationCode, defendantWithReferenceData.isCivil(), defendantWithReferenceData.isSpi()).stream()
                     .filter(rd -> rd.getCjsOffenceCode().equals(offence.getOffenceCode())).filter(Objects::nonNull)
                     .toList();
 

@@ -5,7 +5,7 @@
     <parent>
         <groupId>uk.gov.moj.cpp.prosecution.casefile</groupId>
         <artifactId>prosecutioncasefile-parent</artifactId>
-        <version>17.0.111-NFT-CAD-1733-SNAPSHOT</version>
+        <version>17.0.112-NFT-CAD-1733-SNAPSHOT</version>
     </parent>
 
     <artifactId>prosecutioncasefile-domain</artifactId>

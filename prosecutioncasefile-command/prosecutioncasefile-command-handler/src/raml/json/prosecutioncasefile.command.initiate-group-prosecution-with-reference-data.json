@@ -1,6 +1,7 @@
 {
   "groupProsecutionWithReferenceDataList": [
     {
+      "caseUrnExistsInCp": true,
       "groupProsecution": {
         "caseDetails": {
           "caseId": "f9bf63a4-493c-4926-908c-88984a63c905",

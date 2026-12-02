@@ -15,6 +15,8 @@ public class ProsecutionWithReferenceData {
 
     private UUID externalId;
 
+    private Boolean caseUrnExistsInCp;
+
     @JsonCreator
     public ProsecutionWithReferenceData(final Prosecution prosecution) {
         this.prosecution = prosecution;
@@ -49,5 +51,17 @@ public class ProsecutionWithReferenceData {
 
     public void setExternalId(final UUID externalId) {
         this.externalId = externalId;
+    }
+
+    /**
+     * TRUE when the case URN is already used in Common Platform (copied from GroupProsecutionWithReferenceData);
+     * null on every other path. Read by CaseUrnAlreadyExistsValidationRule.
+     */
+    public Boolean getCaseUrnExistsInCp() {
+        return caseUrnExistsInCp;
+    }
+
+    public void setCaseUrnExistsInCp(final Boolean caseUrnExistsInCp) {
+        this.caseUrnExistsInCp = caseUrnExistsInCp;
     }
 }

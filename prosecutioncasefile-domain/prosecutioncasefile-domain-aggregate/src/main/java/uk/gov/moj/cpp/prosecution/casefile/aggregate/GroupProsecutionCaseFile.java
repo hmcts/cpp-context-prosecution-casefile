@@ -195,7 +195,9 @@ public class GroupProsecutionCaseFile implements Aggregate {
                 .withIsCivil(groupProsecutionWithReferenceData.getGroupProsecution().getIsCivil())
                 .build();
 
-        return new ProsecutionWithReferenceData(prosecution, groupProsecutionWithReferenceData.getReferenceDataVO(), externalId);
+        final ProsecutionWithReferenceData prosecutionWithReferenceData = new ProsecutionWithReferenceData(prosecution, groupProsecutionWithReferenceData.getReferenceDataVO(), externalId);
+        prosecutionWithReferenceData.setCaseUrnExistsInCp(groupProsecutionWithReferenceData.getCaseUrnExistsInCp());
+        return prosecutionWithReferenceData;
     }
 
     public Stream<Object> acceptGroupCases(final UUID groupId) {

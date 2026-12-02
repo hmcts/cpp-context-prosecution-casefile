@@ -6,6 +6,7 @@ import static java.util.UUID.randomUUID;
 import static org.apache.commons.lang3.RandomStringUtils.randomAlphanumeric;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.is;
 import static uk.gov.justice.services.integrationtest.utils.jms.JmsMessageConsumerClientProvider.newPrivateJmsMessageConsumerClientProvider;
 import static uk.gov.justice.services.test.utils.core.matchers.JsonEnvelopeMatcher.jsonEnvelope;
@@ -13,9 +14,13 @@ import static uk.gov.justice.services.test.utils.core.matchers.JsonEnvelopeMetad
 import static uk.gov.justice.services.test.utils.core.matchers.JsonEnvelopePayloadMatcher.payload;
 import static uk.gov.moj.cpp.prosecution.casefile.helper.AddMaterialHelper.PDF_MIME_TYPE;
 import static uk.gov.moj.cpp.prosecution.casefile.helper.AddMaterialHelper.uploadFile;
+import static uk.gov.moj.cpp.prosecution.casefile.helper.EventSelector.EVENT_SELECTOR_CASE_CREATED_SUCCESSFULLY;
+import static uk.gov.moj.cpp.prosecution.casefile.helper.EventSelector.EVENT_SELECTOR_CC_PROSECUTION_RECEIVED;
 import static uk.gov.moj.cpp.prosecution.casefile.helper.EventSelector.EVENT_SELECTOR_MATERIAL_ADDED;
 import static uk.gov.moj.cpp.prosecution.casefile.helper.EventSelector.EVENT_SELECTOR_MATERIAL_PENDING;
+import static uk.gov.moj.cpp.prosecution.casefile.helper.EventSelector.EVENT_SELECTOR_MATERIAL_REJECTED;
 import static uk.gov.moj.cpp.prosecution.casefile.helper.EventSelector.EVENT_SELECTOR_MIGRATED_CASE_RECORDED;
+import static uk.gov.moj.cpp.prosecution.casefile.helper.EventSelector.PUBLIC_CASE_IS_EJECTED;
 import static uk.gov.moj.cpp.prosecution.casefile.helper.EventSelector.PUBLIC_PROGRESSION_CASE_CREATED_EVENT;
 import static uk.gov.moj.cpp.prosecution.casefile.helper.FileUtil.readJsonResource;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataOffencesStub.stubOffencesForOffenceCodeWithEitherWayModeOfTrial;
@@ -24,12 +29,14 @@ import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataStub.stubGet
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataStub.stubGetOrganisationUnitWithOneCourtroom;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataStub.stubGetOrganisationUnitsReturnsMag;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.TestUtils.readFile;
+import static uk.gov.moj.cpp.prosecution.casefile.validation.ProblemCode.CASE_ALREADY_EJECTED;
 
 import uk.gov.justice.services.integrationtest.utils.jms.JmsMessageConsumerClient;
 import uk.gov.justice.services.messaging.JsonEnvelope;
 import uk.gov.moj.cpp.prosecution.casefile.helper.AddMaterialHelper;
 import uk.gov.moj.cpp.prosecution.casefile.helper.InitiateCCProsecutionHelper;
 
+import java.time.LocalDate;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -44,6 +51,7 @@ public class RecordMigratedCaseIT extends BaseIT {
     private static final long RETRIEVE_TIMEOUT = 35000L;
     private static final String DEFENDANT_LEVEL_DOCUMENT_TYPE = "SJPN";
     private static final String CASE_MARKER_CODE = "ABC";
+    private static final String EVENT_SELECTOR_CASE_EJECTED = "prosecutioncasefile.events.case-ejected";
 
     private String caseId;
     private String caseUrn;
@@ -139,6 +147,81 @@ public class RecordMigratedCaseIT extends BaseIT {
                 withJsonPath("caseId", is(mccCaseId)),
                 withJsonPath("material.fileStoreId", is(uploadId.toString()))
         ))));
+    }
+
+    @Test
+    public void shouldAddCpsMaterialToMigratedCaseAndRejectOnEjectedCaseWithSameUrn() throws Exception {
+        stubGetCaseMarkersWithCode(CASE_MARKER_CODE);
+        stubGetOrganisationUnitsReturnsMag("B04NM04");
+        stubGetOrganisationUnitsReturnsMag("B02NM03");
+        stubGetOrganisationUnitWithOneCourtroom();
+        stubOffencesForOffenceCodeWithEitherWayModeOfTrial();
+
+        final String ejectedCaseId = givenSpiCaseAcceptedAndEjected();
+        givenLibraMigratedCaseRecorded();
+
+        final AddMaterialHelper addMaterialHelper = new AddMaterialHelper();
+
+        final UUID migratedCaseUploadId = uploadFile(PDF_MIME_TYPE);
+        addMaterialHelper.addCpsMaterial(UUID.fromString(caseId), randomUUID(), readJsonResource("stub-data/prosecutioncasefile.add-cps-material.json",
+                asn, migratedCaseUploadId, DEFENDANT_LEVEL_DOCUMENT_TYPE, PDF_MIME_TYPE));
+
+        final Optional<JsonEnvelope> materialAdded = addMaterialHelper.retrieveMessageWithMatchers(EVENT_SELECTOR_MATERIAL_ADDED,
+                isJson(withJsonPath("$.caseId", is(caseId))));
+        assertThat(materialAdded.isPresent(), is(true));
+        assertThat(materialAdded.get(), jsonEnvelope(metadata().withName(EVENT_SELECTOR_MATERIAL_ADDED), payload().isJson(allOf(
+                withJsonPath("caseId", is(caseId)),
+                withJsonPath("defendantId", is(defendantId)),
+                withJsonPath("material.fileStoreId", is(migratedCaseUploadId.toString()))
+        ))));
+
+        final UUID ejectedCaseUploadId = uploadFile(PDF_MIME_TYPE);
+        addMaterialHelper.addCpsMaterial(UUID.fromString(ejectedCaseId), randomUUID(), readJsonResource("stub-data/prosecutioncasefile.add-cps-material.json",
+                asn, ejectedCaseUploadId, DEFENDANT_LEVEL_DOCUMENT_TYPE, PDF_MIME_TYPE));
+
+        final Optional<JsonEnvelope> materialRejected = addMaterialHelper.retrieveMessageWithMatchers(EVENT_SELECTOR_MATERIAL_REJECTED,
+                isJson(withJsonPath("$.caseId", is(ejectedCaseId))));
+        assertThat(materialRejected.isPresent(), is(true));
+        assertThat(materialRejected.get(), jsonEnvelope(metadata().withName(EVENT_SELECTOR_MATERIAL_REJECTED), payload().isJson(allOf(
+                withJsonPath("caseId", is(ejectedCaseId)),
+                withJsonPath("$.errors[*].code", hasItem(CASE_ALREADY_EJECTED.name()))
+        ))));
+    }
+
+    private String givenSpiCaseAcceptedAndEjected() {
+        final String ejectedCaseId = randomUUID().toString();
+        final String spiPayload = readFile("command-json/prosecutioncasefile.command.initiate-cc-prosecution.json")
+                .replace("CASE-ID", ejectedCaseId)
+                .replace("CASE-URN", caseUrn)
+                .replace("DEFENDANT_ID1", randomUUID().toString())
+                .replace("DEFENDANT_REFERENCE1", asn)
+                .replace("DEFENDANT_ID2", randomUUID().toString())
+                .replace("DEFENDANT_REFERENCE2", randomUUID().toString())
+                .replace("OFFENCE_ID1", randomUUID().toString())
+                .replace("OFFENCE_ID2", randomUUID().toString())
+                .replace("INITIATION_CODE", "C")
+                .replace("CASE_MARKER", CASE_MARKER_CODE)
+                .replace("DATE_RECEIVED", LocalDate.now().toString())
+                .replace("EXTERNAL_ID", randomUUID().toString());
+
+        final InitiateCCProsecutionHelper initiateCCProsecutionHelper = new InitiateCCProsecutionHelper();
+        initiateCCProsecutionHelper.initiateCCProsecution(spiPayload);
+        assertThat(initiateCCProsecutionHelper.retrieveMessageWithMatchers(EVENT_SELECTOR_CC_PROSECUTION_RECEIVED,
+                isJson(withJsonPath("$.prosecutionWithReferenceData.prosecution.caseDetails.caseId", is(ejectedCaseId)))).isPresent(), is(true));
+
+        sendPublicEvent(PUBLIC_PROGRESSION_CASE_CREATED_EVENT, "stub-data/public.progression.prosecution-case-created.json", ejectedCaseId);
+        assertThat(initiateCCProsecutionHelper.retrieveMessageWithMatchers(EVENT_SELECTOR_CASE_CREATED_SUCCESSFULLY,
+                isJson(withJsonPath("$.caseId", is(ejectedCaseId)))).isPresent(), is(true));
+
+        final JmsMessageConsumerClient caseEjectedConsumer = newPrivateJmsMessageConsumerClientProvider(CONTEXT_NAME)
+                .withEventNames(EVENT_SELECTOR_CASE_EJECTED)
+                .getMessageConsumerClient();
+        sendPublicEvent(PUBLIC_CASE_IS_EJECTED, "stub-data/public.progression.events.case-or-application-ejected.json", ejectedCaseId);
+        final Optional<JsonEnvelope> caseEjected = caseEjectedConsumer.retrieveMessageAsJsonEnvelope(RETRIEVE_TIMEOUT);
+        assertThat(caseEjected.isPresent(), is(true));
+        assertThat(caseEjected.get().payloadAsJsonObject().getString("caseId"), is(ejectedCaseId));
+
+        return ejectedCaseId;
     }
 
     private void givenLibraMigratedCaseRecorded() {

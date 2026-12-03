@@ -46,7 +46,6 @@ import uk.gov.moj.cpp.prosecution.casefile.json.schemas.ProsecutorsReferenceData
 import java.util.List;
 import java.util.UUID;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -169,10 +168,13 @@ public class ProsecutionCaseFileInitialHearingToCCHearingRequestConverterTest {
     }
 
     @Test
-    @Disabled("Will be addressed later")
     public void shouldSetJurisdictionTypeCrownForManualCaseCreationWithWC() {
         final CcCaseReceived ccCaseReceived = buildCcCaseReceived();
-        final List<Defendant> defendants = ccCaseReceived.getProsecutionWithReferenceData().getProsecution().getDefendants();
+        final List<Defendant> defendants = singletonList(
+                Defendant.defendant()
+                        .withId(randomUUID().toString())
+                        .withOffences(emptyList())
+                        .build());
         UUID hearingTypeId = UUID.randomUUID();
         final ParamsVO paramsVO = new ParamsVO();
         paramsVO.setCaseId(ccCaseReceived.getProsecutionWithReferenceData().getProsecution().getCaseDetails().getCaseId());

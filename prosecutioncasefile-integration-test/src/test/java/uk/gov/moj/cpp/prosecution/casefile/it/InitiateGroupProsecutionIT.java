@@ -248,6 +248,28 @@ public class InitiateGroupProsecutionIT extends BaseIT {
         initiateGroupProsecutionHelper.verifyInitiateCourtProceedingsForGroupCasesCommandHasInitialFee(caseId1.toString(), "SATISFIED", PAYMENT_REFERENCE);
     }
 
+    // paymentReference stays mandatory for criminal group prosecutions.
+    @Test
+    void shouldValidateCriminalGroupCasesWhenPaymentReferenceIsPassed() {
+        final String payload = asCriminal(withPaymentReference(replaceValues(readFile(CIVIL_GROUP_PROSECUTION_WITHOUT_PAYMENT_REFERENCE), "O"), PAYMENT_REFERENCE));
+        final InitiateGroupProsecutionHelper initiateGroupProsecutionHelper = new InitiateGroupProsecutionHelper();
+        initiateGroupProsecutionHelper.initiateGroupProsecution(payload);
+
+        final JsonEnvelope rejectedEvent = initiateGroupProsecutionHelper.thenPublicGroupProsecutionRejectedEventShouldBeRaised();
+        assertThat(rejectedEvent.payloadAsJsonObject().getString("groupId"), is(groupId.toString()));
+    }
+
+    @Test
+    void shouldNotAcceptCriminalGroupCasesWhenPaymentReferenceIsNotPassed() throws InterruptedException {
+        final String payload = asCriminal(replaceValues(readFile(CIVIL_GROUP_PROSECUTION_WITHOUT_PAYMENT_REFERENCE), "O"));
+        final InitiateGroupProsecutionHelper initiateGroupProsecutionHelper = new InitiateGroupProsecutionHelper();
+        initiateGroupProsecutionHelper.initiateGroupProsecution(payload);
+
+        // rejected by the group-prosecution schema in the command handler, so it never reaches validation
+        initiateGroupProsecutionHelper.thenNoPublicGroupProsecutionRejectedEventShouldBeRaised(15);
+        initiateGroupProsecutionHelper.verifyNoInitiateCourtProceedingsForGroupCasesCommand(caseId1.toString(), 5);
+    }
+
     @Test
     void shouldCreateGroupCaseInCaseManagementThenInitiateCourtProceedingsForGroupCases() {
         final String payload = replaceValues(readFile("command-json/prosecutioncasefile.command.initiate-group-prosecution.json"), "O");
@@ -653,6 +675,15 @@ public class InitiateGroupProsecutionIT extends BaseIT {
         final JSONArray groupProsecutions = initiateGroupProsecution.getJSONArray("groupProsecutions");
         for (int i = 0; i < groupProsecutions.length(); i++) {
             groupProsecutions.getJSONObject(i).put("paymentReference", paymentReference);
+        }
+        return initiateGroupProsecution.toString();
+    }
+
+    private static String asCriminal(final String payload) {
+        final JSONObject initiateGroupProsecution = new JSONObject(payload);
+        final JSONArray groupProsecutions = initiateGroupProsecution.getJSONArray("groupProsecutions");
+        for (int i = 0; i < groupProsecutions.length(); i++) {
+            groupProsecutions.getJSONObject(i).put("isCivil", false);
         }
         return initiateGroupProsecution.toString();
     }

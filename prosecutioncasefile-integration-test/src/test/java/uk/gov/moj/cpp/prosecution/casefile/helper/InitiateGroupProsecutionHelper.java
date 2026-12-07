@@ -100,6 +100,10 @@ public class InitiateGroupProsecutionHelper extends AbstractTestHelper {
         return jsonEnvelope;
     }
 
+    public void thenNoPublicGroupProsecutionRejectedEventShouldBeRaised(final long seconds) {
+        assertThat(this.groupProsecutionRejectedEventsConsumer.retrieveMessage(seconds * 1000).isPresent(), is(false));
+    }
+
     public JsonEnvelope thenPublicGroupParkedForSummonsApplicationApprovalEventShouldBeRaised() {
         final JsonEnvelope jsonEnvelope = QueueUtil.getEventFromQueue(this.groupParkedForSummonsApplicationApprovalEventsConsumer);
         assertThat(jsonEnvelope, notNullValue());

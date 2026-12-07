@@ -1,5 +1,6 @@
 package uk.gov.moj.cpp.prosecution.casefile.event.processor.utils;
 
+import static java.lang.Boolean.TRUE;
 import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
 import static uk.gov.justice.services.messaging.JsonObjects.createArrayBuilder;
@@ -21,6 +22,8 @@ import javax.json.JsonObjectBuilder;
 
 public class GroupCasesSummonsTemplateHelper {
 
+    private static final String DEFAULT_FEE_STATUS = "OUTSTANDING";
+
     private GroupCasesSummonsTemplateHelper(){
     }
 
@@ -34,10 +37,13 @@ public class GroupCasesSummonsTemplateHelper {
         final GroupProsecution masterGroupProsecution = masterCase.getGroupProsecution();
         final Offence offence = masterGroupProsecution.getDefendants().get(0).getOffences().get(0);
         final String paymentReference = masterGroupProsecution.getPaymentReference();
+        final String feeStatus = TRUE.equals(masterGroupProsecution.getIsCivil())
+                ? getInitialFeeStatus(masterGroupProsecution.getCaseDetails().getFeeStatus(), paymentReference)
+                : DEFAULT_FEE_STATUS;
 
         final JsonObjectBuilder templatePayloadBuilder = createObjectBuilder()
                 .add("dateReceived", masterGroupProsecution.getCaseDetails().getDateReceived().toString())
-                .add("feeStatus", getInitialFeeStatus(masterGroupProsecution.getCaseDetails().getFeeStatus(), paymentReference))
+                .add("feeStatus", feeStatus)
                 .add("prosecutor", masterGroupProsecution.getCaseDetails().getProsecutor().getProsecutingAuthority())
                 .add("offenceTitle", offence.getReferenceData().getTitle())
                 .add("offenceCode", offence.getOffenceCode())
@@ -52,12 +58,15 @@ public class GroupCasesSummonsTemplateHelper {
         return templatePayloadBuilder.build();
     }
 
-    // same rule as the court application payment: an explicit fee status wins, otherwise SATISFIED when paid, else OUTSTANDING
+    // civil only: same rule as ProsecutionCaseFileHelper.getInitialFeeStatus for a single civil case
     private static String getInitialFeeStatus(final String feeStatus, final String paymentReference) {
-        if (nonNull(feeStatus)) {
+        if (feeStatus != null) {
             return feeStatus;
+        } else if (paymentReference != null) {
+            return FeeStatus.SATISFIED.name();
+        } else {
+            return DEFAULT_FEE_STATUS;
         }
-        return nonNull(paymentReference) ? FeeStatus.SATISFIED.name() : FeeStatus.OUTSTANDING.name();
     }
 
     private static JsonObject buildDefendant(final GroupProsecutionWithReferenceData groupProsecutionWithReferenceData) {

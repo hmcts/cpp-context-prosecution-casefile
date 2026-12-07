@@ -42,5 +42,20 @@
     "isGroupMember",
     "isGroupMaster"
   ],
+  "anyOf": [
+    {
+      "description": "paymentReference is optional for civil cases",
+      "properties": {
+        "isCivil": {
+          "enum": [true]
+        }
+      }
+    },
+    {
+      "required": [
+        "paymentReference"
+      ]
+    }
+  ],
   "additionalProperties": false
 }

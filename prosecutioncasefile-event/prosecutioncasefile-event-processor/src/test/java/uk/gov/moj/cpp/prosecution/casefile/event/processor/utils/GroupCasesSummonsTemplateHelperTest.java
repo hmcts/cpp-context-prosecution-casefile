@@ -29,7 +29,7 @@ class GroupCasesSummonsTemplateHelperTest {
 
     @Test
     void shouldSetFeeStatusOutstandingAndOmitFeeReferenceWhenPaymentReferenceIsNotPassed() {
-        final GroupProsecutionWithReferenceData masterCase = createMasterCase(null, null);
+        final GroupProsecutionWithReferenceData masterCase = createMasterCase(null, null, true);
 
         final JsonObject templatePayload = createTemplatePayload(createGroupProsecutionList(masterCase), masterCase);
 
@@ -39,7 +39,7 @@ class GroupCasesSummonsTemplateHelperTest {
 
     @Test
     void shouldSetFeeStatusSatisfiedAndFeeReferenceWhenPaymentReferenceIsPassed() {
-        final GroupProsecutionWithReferenceData masterCase = createMasterCase(PAYMENT_REFERENCE, null);
+        final GroupProsecutionWithReferenceData masterCase = createMasterCase(PAYMENT_REFERENCE, null, true);
 
         final JsonObject templatePayload = createTemplatePayload(createGroupProsecutionList(masterCase), masterCase);
 
@@ -49,7 +49,17 @@ class GroupCasesSummonsTemplateHelperTest {
 
     @Test
     void shouldKeepExplicitFeeStatusWhenFeeStatusIsPassed() {
-        final GroupProsecutionWithReferenceData masterCase = createMasterCase(PAYMENT_REFERENCE, "OUTSTANDING");
+        final GroupProsecutionWithReferenceData masterCase = createMasterCase(PAYMENT_REFERENCE, "OUTSTANDING", true);
+
+        final JsonObject templatePayload = createTemplatePayload(createGroupProsecutionList(masterCase), masterCase);
+
+        assertThat(templatePayload.getString("feeStatus"), is("OUTSTANDING"));
+        assertThat(templatePayload.getString("feeReference"), is(PAYMENT_REFERENCE));
+    }
+
+    @Test
+    void shouldKeepFeeStatusOutstandingForNonCivilCaseWhenPaymentReferenceIsPassed() {
+        final GroupProsecutionWithReferenceData masterCase = createMasterCase(PAYMENT_REFERENCE, null, false);
 
         final JsonObject templatePayload = createTemplatePayload(createGroupProsecutionList(masterCase), masterCase);
 
@@ -61,10 +71,11 @@ class GroupCasesSummonsTemplateHelperTest {
         return new GroupProsecutionList(singletonList(masterCase));
     }
 
-    private static GroupProsecutionWithReferenceData createMasterCase(final String paymentReference, final String feeStatus) {
+    private static GroupProsecutionWithReferenceData createMasterCase(final String paymentReference, final String feeStatus, final boolean isCivil) {
         return new GroupProsecutionWithReferenceData(
                 GroupProsecution.groupProsecution()
                         .withIsGroupMaster(true)
+                        .withIsCivil(isCivil)
                         .withGroupId(randomUUID())
                         .withPaymentReference(paymentReference)
                         .withCaseDetails(CaseDetails.caseDetails()

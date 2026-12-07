@@ -6,6 +6,7 @@ import static uk.gov.justice.services.messaging.JsonObjects.createArrayBuilder;
 import static uk.gov.justice.services.messaging.JsonObjects.createObjectBuilder;
 import static org.apache.commons.lang3.StringUtils.isNoneEmpty;
 
+import uk.gov.justice.core.courts.FeeStatus;
 import uk.gov.moj.cpp.prosecution.casefile.domain.GroupProsecutionList;
 import uk.gov.moj.cpp.prosecution.casefile.domain.GroupProsecutionWithReferenceData;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.Address;
@@ -16,6 +17,7 @@ import uk.gov.moj.cpp.prosecution.casefile.json.schemas.PersonalInformation;
 
 import javax.json.JsonArrayBuilder;
 import javax.json.JsonObject;
+import javax.json.JsonObjectBuilder;
 
 public class GroupCasesSummonsTemplateHelper {
 
@@ -31,18 +33,31 @@ public class GroupCasesSummonsTemplateHelper {
 
         final GroupProsecution masterGroupProsecution = masterCase.getGroupProsecution();
         final Offence offence = masterGroupProsecution.getDefendants().get(0).getOffences().get(0);
+        final String paymentReference = masterGroupProsecution.getPaymentReference();
 
-        return createObjectBuilder()
+        final JsonObjectBuilder templatePayloadBuilder = createObjectBuilder()
                 .add("dateReceived", masterGroupProsecution.getCaseDetails().getDateReceived().toString())
-                .add("feeStatus", "OUTSTANDING")
-                .add("feeReference", masterGroupProsecution.getPaymentReference())
+                .add("feeStatus", getInitialFeeStatus(masterGroupProsecution.getCaseDetails().getFeeStatus(), paymentReference))
                 .add("prosecutor", masterGroupProsecution.getCaseDetails().getProsecutor().getProsecutingAuthority())
                 .add("offenceTitle", offence.getReferenceData().getTitle())
                 .add("offenceCode", offence.getOffenceCode())
                 .add("legislation", offence.getReferenceData().getLegislation())
                 .add("totalDefendants", groupProsecutionList.getGroupProsecutionWithReferenceDataList().size())
-                .add("defendants", defendantsBuilder)
-                .build();
+                .add("defendants", defendantsBuilder);
+
+        if (nonNull(paymentReference)) {
+            templatePayloadBuilder.add("feeReference", paymentReference);
+        }
+
+        return templatePayloadBuilder.build();
+    }
+
+    // same rule as the court application payment: an explicit fee status wins, otherwise SATISFIED when paid, else OUTSTANDING
+    private static String getInitialFeeStatus(final String feeStatus, final String paymentReference) {
+        if (nonNull(feeStatus)) {
+            return feeStatus;
+        }
+        return nonNull(paymentReference) ? FeeStatus.SATISFIED.name() : FeeStatus.OUTSTANDING.name();
     }
 
     private static JsonObject buildDefendant(final GroupProsecutionWithReferenceData groupProsecutionWithReferenceData) {

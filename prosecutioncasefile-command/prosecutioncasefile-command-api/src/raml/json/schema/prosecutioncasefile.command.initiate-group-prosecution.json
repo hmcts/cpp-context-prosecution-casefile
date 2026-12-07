@@ -45,8 +45,7 @@
         "groupId",
         "isCivil",
         "isGroupMember",
-        "isGroupMaster",
-        "paymentReference"
+        "isGroupMaster"
       ],
       "additionalProperties": false
     },

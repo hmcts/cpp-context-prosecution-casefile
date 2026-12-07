@@ -5,6 +5,7 @@ import com.google.common.base.Joiner;
 import com.jayway.awaitility.Awaitility;
 import com.jayway.awaitility.Duration;
 import org.hamcrest.CoreMatchers;
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -18,8 +19,10 @@ import javax.ws.rs.core.MultivaluedHashMap;
 import javax.ws.rs.core.MultivaluedMap;
 import javax.ws.rs.core.Response;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.containing;
@@ -30,6 +33,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static com.jayway.awaitility.Awaitility.waitAtMost;
 import static java.util.UUID.randomUUID;
 import static javax.ws.rs.core.HttpHeaders.CONTENT_TYPE;
+import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.core.IsNull.notNullValue;
 import static uk.gov.moj.cpp.prosecution.casefile.helper.EventSelector.EVENT_GROUP_CASES_PARKED_FOR_APPROVAL;
@@ -192,8 +196,9 @@ public class InitiateGroupProsecutionHelper extends AbstractTestHelper {
             return false;
         }
         final JSONObject courtApplicationPayment = courtApplication.getJSONObject("courtApplicationPayment");
+        // a null expectedPaymentReference means the payment reference must not be sent at all
         return expectedFeeStatus.equals(courtApplicationPayment.optString("feeStatus"))
-                && expectedPaymentReference.equals(courtApplicationPayment.optString("paymentReference"))
+                && Objects.equals(expectedPaymentReference, courtApplicationPayment.optString("paymentReference", null))
                 && courtApplication.getJSONObject("courtCivilApplication").optBoolean("isCivil");
     }
 
@@ -213,6 +218,46 @@ public class InitiateGroupProsecutionHelper extends AbstractTestHelper {
 
     public void verifyCreateDocumentCalled(List<String> expectedValues){
         DocumentGeneratorStub.verifyCreateDocumentCalled(expectedValues);
+    }
+
+    // a null expectedFeeReference means the fee reference must not be sent at all
+    public void verifyGroupCasesSummonsDocumentHasFee(final String expectedFeeStatus, final String expectedFeeReference) {
+        try {
+            waitAtMost(Duration.ONE_MINUTE).until(() ->
+                    findAll(postRequestedFor(urlPathMatching(DocumentGeneratorStub.PATH)))
+                            .stream()
+                            .map(LoggedRequest::getBodyAsString)
+                            .map(JSONObject::new)
+                            .map(request -> request.optJSONObject("templatePayload"))
+                            .filter(Objects::nonNull)
+                            .anyMatch(templatePayload -> expectedFeeStatus.equals(templatePayload.optString("feeStatus"))
+                                    && Objects.equals(expectedFeeReference, templatePayload.optString("feeReference", null)))
+            );
+        } catch (Exception e) {
+            throw new AssertionError("verifyGroupCasesSummonsDocumentHasFee failed with: " + e);
+        }
+    }
+
+    public void verifyInitiateCourtProceedingsForGroupCasesCommandHasInitialFee(final String caseId, final String expectedFeeStatus, final String expectedPaymentReference) {
+        final JSONObject prosecutionCase = findProsecutionCase(getInitiateCourtProceedingsForGroupCasesCommandPayload(caseId), caseId);
+        final JSONArray civilFees = prosecutionCase.getJSONArray("civilFees");
+        final JSONObject initialFee = IntStream.range(0, civilFees.length())
+                .mapToObj(civilFees::getJSONObject)
+                .filter(civilFee -> "INITIAL".equals(civilFee.optString("feeType")))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("No INITIAL civil fee for case " + caseId));
+
+        assertThat(initialFee.optString("feeStatus"), is(expectedFeeStatus));
+        assertThat(initialFee.optString("paymentReference", null), is(expectedPaymentReference));
+    }
+
+    private static JSONObject findProsecutionCase(final JSONObject initiateCourtProceedingsForGroupCases, final String caseId) {
+        final JSONArray prosecutionCases = initiateCourtProceedingsForGroupCases.getJSONObject("courtReferral").getJSONArray("prosecutionCases");
+        return IntStream.range(0, prosecutionCases.length())
+                .mapToObj(prosecutionCases::getJSONObject)
+                .filter(prosecutionCase -> caseId.equals(prosecutionCase.optString("id")))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("No prosecution case " + caseId + " in initiate-court-proceedings-for-group-cases"));
     }
 
     private static Stream<JSONObject> getInitiateCourtProceedingsForGroupCasesCommand(final String caseId) {

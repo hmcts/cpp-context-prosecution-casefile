@@ -572,7 +572,7 @@ public class ProsecutionCaseFile implements Aggregate {
     }
 
     private boolean summonsApplicationAlreadyExistsForUrn() {
-        return !this.applicationIdToDefendantIdsMap.isEmpty() || this.isSummonsCaseRejected;
+        return isUrnUsedBySummonsApplication();
     }
 
     private boolean shouldCaseBeRejectedBasedOnInitiationCode(final String receivedInitiationCode) {
@@ -1988,6 +1988,15 @@ public class ProsecutionCaseFile implements Aggregate {
 
     public UUID getGroupId() {
         return this.groupId;
+    }
+
+    /**
+     * CAD-1997: true when this case's URN is already used by a summons application: a civil group application that
+     * recorded this case as its master ({@code groupId}), or a single-case summons that is pending or was rejected.
+     * Nothing clears this state, so the URN stays used after an SR rejection.
+     */
+    public boolean isUrnUsedBySummonsApplication() {
+        return this.groupId != null || !this.applicationIdToDefendantIdsMap.isEmpty() || this.isSummonsCaseRejected;
     }
 
     public Stream<Object> rejectProsecution(final List<Problem> problems) {

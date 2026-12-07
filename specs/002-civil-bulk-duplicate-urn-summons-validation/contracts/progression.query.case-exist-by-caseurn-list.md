@@ -30,10 +30,9 @@ Accept: application/vnd.progression.query.case-exist-by-caseurn-list+json
 
 Server behaviour: split on `,`, trim, drop blanks, upper-case, de-dupe, then:
 
-1. `search_prosecution_case.reference IN (:urns)`: existing **cases**.
-2. `UPPER(court_application_case.case_reference) IN (:urns)`: URNs linked to an existing **court application** (e.g. a civil group summons application's master URN), whatever its status. This includes applications rejected via SR.
+`search_prosecution_case.reference IN (:urns)` (in chunks of 500): existing **cases**. The response is the distinct matches, upper-cased.
 
-The response is the distinct union of both, upper-cased.
+> **Corrected 2026-12-07**: a second source, `UPPER(court_application_case.case_reference)`, was removed. That table is never written for civil group summons applications, so it could not detect their URNs (research R15, R17). PCF detects application-URN reuse itself (spec Part C).
 
 ## Response 200
 
@@ -41,7 +40,7 @@ The response is the distinct union of both, upper-cased.
 { "caseUrns": ["TFL4359536", "TVL8812345"] }
 ```
 
-Here `TFL4359536` is an existing case and `TVL8812345` is the URN of an existing summons application with no case yet (pending or rejected).
+Here `TFL4359536` and `TVL8812345` are both existing cases.
 
 When none exist: `{ "caseUrns": [] }`. The array is always present, holds distinct values, and has no guaranteed order. Values are returned as stored in CP (upper-case).
 

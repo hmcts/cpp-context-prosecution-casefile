@@ -312,13 +312,12 @@ public class InitiateGroupProsecutionIT extends BaseIT {
     }
 
     /**
-     * CAD-1997: progression's case-exist-by-caseurn-list also reports the URN of an already-created summons application
-     * (pending, approved or rejected; matched via court_application_case in progression), alongside existing cases. That
-     * two-source behaviour is owned and tested by progression; here both kinds arrive in the same response, and PCF must
-     * report one DUPLICATED_PROSECUTION case error per used URN. See specs/002-civil-bulk-duplicate-urn-summons-validation/research.md R11.
+     * CAD-1997: when progression's case-exist-by-caseurn-list reports several URNs as used by existing cases, PCF must
+     * report one DUPLICATED_PROSECUTION case error per used URN and none for the new one. Reuse of an existing summons
+     * application's (master) URN is detected by PCF itself, not by progression: see spec 002 Part C and research.md R15.
      */
     @Test
-    void shouldRejectSummonsGroupReusingUrnOfExistingSummonsApplication() {
+    void shouldRejectSummonsGroupWithSeveralCaseUrnsUsedByExistingCases() {
         stubCaseExistByCaseUrnList(Set.of(caseUrn1, caseUrn2));
         final String payload = replaceValues(readFile("command-json/prosecutioncasefile.command.initiate-group-prosecution.json"), "S");
         final InitiateGroupProsecutionHelper initiateGroupProsecutionHelper = new InitiateGroupProsecutionHelper();
@@ -327,6 +326,60 @@ public class InitiateGroupProsecutionIT extends BaseIT {
 
         final JsonEnvelope rejectedEvent = initiateGroupProsecutionHelper.thenPublicGroupProsecutionRejectedEventShouldBeRaised();
         assertThat(duplicatedProsecutionCaseReferences(rejectedEvent), containsInAnyOrder(caseUrn1, caseUrn2));
+    }
+
+    /**
+     * CAD-1997 Part C: a second summons application whose master (first) case reuses the URN of an existing summons
+     * application is rejected at creation. staging-civil maps the same URN to the same case id, so the second group's
+     * master carries application A's master case id. Progression reports nothing as used (default stub), so the
+     * rejection comes from PCF's own master-case check.
+     */
+    @Test
+    void shouldRejectSummonsGroupWhoseMasterUrnIsUsedByAPendingSummonsApplication() {
+        givenSummonsApplicationCreatedForMasterUrn();
+
+        final JsonEnvelope rejectedEvent = submitSecondSummonsGroupReusingTheMasterUrn();
+
+        assertThat(duplicatedProsecutionCaseReferences(rejectedEvent), contains(caseUrn1));
+    }
+
+    @Test
+    void shouldRejectSummonsGroupWhoseMasterUrnIsUsedByARejectedSummonsApplication() {
+        givenSummonsApplicationCreatedForMasterUrn();
+        final InitiateGroupProsecutionHelper rejectionListener = new InitiateGroupProsecutionHelper();
+        sendPublicEventCourtApplicationSummonsRejected(caseId1, randomUUID());
+        rejectionListener.thenPublicGroupSubmissionRejectedEventShouldBeRaised();
+
+        final JsonEnvelope rejectedEvent = submitSecondSummonsGroupReusingTheMasterUrn();
+
+        assertThat(duplicatedProsecutionCaseReferences(rejectedEvent), contains(caseUrn1));
+    }
+
+    private void givenSummonsApplicationCreatedForMasterUrn() {
+        final InitiateGroupProsecutionHelper firstApplication = new InitiateGroupProsecutionHelper();
+        firstApplication.initiateGroupProsecution(replaceValues(readFile("command-json/prosecutioncasefile.command.initiate-group-prosecution.json"), "S"));
+        firstApplication.thenPrivateGroupCasesParkedForApprovalEventShouldBeRaised();
+        firstApplication.thenPrivateGroupIdRecorderdForSummonsApplicationEventShouldBeRaised();
+    }
+
+    // same master case id and URN (case 1), everything else new: a different group, submission, members and defendants
+    private JsonEnvelope submitSecondSummonsGroupReusingTheMasterUrn() {
+        groupId = randomUUID();
+        externalId = randomUUID();
+        caseId2 = randomUUID();
+        caseId3 = randomUUID();
+        caseUrn2 = randomAlphanumeric(10);
+        caseUrn3 = randomAlphanumeric(10);
+        defendantId1 = randomUUID().toString();
+        defendantId2 = randomUUID().toString();
+        defendantId3 = randomUUID().toString();
+        offenceId1 = randomUUID().toString();
+        offenceId2 = randomUUID().toString();
+        offenceId3 = randomUUID().toString();
+
+        final InitiateGroupProsecutionHelper secondApplication = new InitiateGroupProsecutionHelper();
+        secondApplication.initiateGroupProsecution(replaceValues(readFile("command-json/prosecutioncasefile.command.initiate-group-prosecution.json"), "S"));
+        return secondApplication.thenPublicGroupProsecutionRejectedEventShouldBeRaised();
     }
 
     private static List<String> duplicatedProsecutionCaseReferences(final JsonEnvelope rejectedEvent) {

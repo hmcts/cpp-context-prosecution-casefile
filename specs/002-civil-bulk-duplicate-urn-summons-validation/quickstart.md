@@ -15,7 +15,7 @@ Progression merges and releases **first**.
 cd ~/work/github-codebase/cpp-context-progression
 git checkout team/civil-bulk && git pull && git checkout -b dev/CAD-1997-case-exist-by-caseurn-list
 mvn -pl progression-query/progression-query-view -am test -Dtest=ProsecutionCaseQueryTest
-mvn -pl progression-viewstore/progression-viewstore-persistence -am test -Dtest='SearchProsecutionCaseRepositoryTest,CourtApplicationCaseRepositoryTest'
+mvn -pl progression-viewstore/progression-viewstore-persistence -am test -Dtest='SearchProsecutionCaseRepositoryTest'
 mvn clean install
 ```
 

@@ -1,22 +1,24 @@
 # Implementation Plan: Duplicate URN Validation for Civil Bulk Summons Applications
 
-**Branches**: progression `dev/CAD-1997-case-exist-by-caseurn-list`, PCF `dev/CAD-1997-bulk-summons-duplicate-urn` (both cut from `team/civil-bulk`, with PRs back into it) | **Date**: 2026-11-30 | **Spec**: [spec.md](spec.md)
+**Branches**: progression `dev/CAD-1997-case-exist-by-caseurn-list`, PCF `dev/CAD-1997-bulk-summons-duplicate-urn`, PCF Part C `dev/CAD-1997-master-urn-application-check` (all cut from `team/civil-bulk`, with PRs back into it) | **Date**: 2026-11-30, amended 2026-12-07 | **Spec**: [spec.md](spec.md)
 **Input**: Feature specification from `specs/002-civil-bulk-duplicate-urn-summons-validation/spec.md`
 
 ## Summary
 
-Reject a civil bulk **summons** group at creation when any case URN is already **used** in Common Platform, either by an existing **case** or by an existing **court application**. The second case covers a previously created summons application whose URN (its `applicationReference`, the master case URN) is searchable on the UI and AAAG, whether it is pending, approved or rejected. Today this is only caught after approval, via `civil-case-exists`, and only for cases.
+Reject a civil bulk **summons** group at creation when any case URN is already **used** in Common Platform, either by an existing **case** (progression lookup) or, for the master URN, by an existing **summons application** (Part C, PCF). The second case covers a previously created summons application whose URN (its `applicationReference`, the master case URN) is searchable on the UI and AAAG, whether it is pending, approved or rejected. Today this is only caught after approval, via `civil-case-exists`, and only for cases.
 
 - **Progression** gets a new bulk query, `progression.query.case-exist-by-caseurn-list`. It takes comma-separated `caseUrns` on the `GET /search` resource and returns `{caseUrns:[used…]}`, the distinct union of `search_prosecution_case.reference` (cases) and `court_application_case.case_reference` (applications). A new functional index on `UPPER(case_reference)` supports it.
+  - **Corrected 2026-12-07**: the query now reads `search_prosecution_case.reference` only. The `court_application_case` source and its index were removed (R15); the changelog `add-index-court-application-case-upper-case-reference.xml` and its include were deleted outright (it never ran in production, so no drop changeset is needed).
 - **PCF command API** de-duplicates the URNs, calls that query in batches of at most 400 URNs or 7168 encoded characters (at most 13 calls for 5000 URNs), and sets `caseUrnExistsInCp = TRUE` on each matching case.
 - **A new case-level rule** (`CaseUrnAlreadyExistsValidationRule`, summons branch only) raises `DUPLICATED_PROSECUTION`. The rejection appears in `GroupProsecutionRejected.caseErrors` under each offending `prosecutorCaseReference`.
 - **The backstop after approval is unchanged.** Progression unavailable means fail-closed.
+- **Part C (amendment 2026-12-07, PR 3)**: progression's `court_application_case` is never written for civil group summons applications (R15), so the application-URN half is done in PCF: after `evaluate`, `GroupProsecutionHandler` reads the master case's own `ProsecutionCaseFile` (same URN → same `caseId`) and, if it records another summons application, turns the result into `GroupProsecutionRejected` with `caseErrors[masterUrn]` (R16). No contract change.
 
 ## Technical Context
 
 **Language/Version**: Java 17 (both repos)
 **Primary Dependencies**: CPP `service-parent-pom` (PCF 17.103.x; progression 17.104.x), CDI, framework `Requester` and `rest-client-generator-plugin`, DeltaSpike Data (progression repository), Drools access control (progression)
-**Storage**: PCF none. Progression reads the existing `search_prosecution_case.reference` and `court_application_case.case_reference`, plus **one Liquibase changelog** adding an index on `UPPER(court_application_case.case_reference)` (R12).
+**Storage**: PCF none. Progression reads the existing `search_prosecution_case.reference`. No Liquibase change (the index changelog added on 2026-11-30 was deleted, R17).
 **Testing**: JUnit 5 + Mockito (unit); progression repository test (existing `*RepositoryTest` harness); PCF ITs with WireMock via `./runIntegrationTests.sh`
 **Target Platform**: WildFly WAR (Docker)
 **Project Type**: two CQRS/event-sourced CPP context services
@@ -24,7 +26,7 @@ Reject a civil bulk **summons** group at creation when any case URN is already *
 **Constraints**: the URN of a rejected application stays used; request URL under 8 KB (≤400 URNs / ≤7168 encoded chars per batch); fail-closed; no change to persisted event payloads for accepted cases
 **Scale/Scope**: up to 5000 URNs per submission. About 6 production files plus 1 Liquibase changelog in progression, and about 9 in PCF, plus tests.
 
-No NEEDS CLARIFICATION remains. Planning research is in [research.md](research.md) (R1–R13).
+Planning research is in [research.md](research.md) (R1–R16). Part C leaves three open items for the user (spec O1–O3); none blocks implementation.
 
 ## Constitution Check
 
@@ -121,6 +123,17 @@ cpp-context-prosecution-casefile/                          (PR 2, after the prog
 7. **Access control**: DRL rule, plus a DRL test if the module has `*AccessControlTest`.
 8. `mvn clean install`, then the review loop, PR, merge and release a `*-CIVIL-BULK` version.
 
+### PR 3: PCF Part C (`dev/CAD-1997-master-urn-application-check`), see tasks Phase 10
+
+1. **Red, then green**: `ProsecutionCaseFileTest` for `isUrnUsedBySummonsApplication()` and the `receiveCCCase` rejection when `groupId` is recorded; then C1.
+2. **Red, then green**: rule test for `duplicatedProsecution(urn)`; then C3.
+3. **Red, then green**: receiver tests for `rejectForMasterUrnInUse`; then C2.
+4. **Red, then green**: `GroupProsecutionHandlerTest` (rejection, unchanged, same-groupId, non-summons skip, read-only, load after evaluate); then C4.
+5. **IT**: group A parked → wait for `group-id-recorded-for-summons-application` → group B with A's master URN as master is rejected.
+6. `mvn clean install`, `./runIntegrationTests.sh`, review loop, PR.
+
+Files: `ProsecutionCaseFile.java`, `GroupProsecutionReceiver.java`, `CaseUrnAlreadyExistsValidationRule.java`, `GroupProsecutionHandler.java`, their tests, and `InitiateGroupProsecutionIT.java`. Constitution check unchanged: no contract or event change (I, VI), command side only (II), no new logging of URNs (VII), TDD (VIII).
+
 ### PR 2: PCF (`dev/CAD-1997-bulk-summons-duplicate-urn`)
 
 1. **Pin**: bump `progression.version` to the PR 1 release and check that the build resolves (R2 risk).
@@ -154,7 +167,7 @@ cpp-context-prosecution-casefile/                          (PR 2, after the prog
    - two existing URNs and one new one;
    - all URNs new, parked (regression).
 
-   PCF can't tell a case match from an application match, so "application URN reused" is the same stubbed response as a case match. The **two-source behaviour is proven in the progression tests** (PR 1 steps 4–5).
+   PCF can't tell a case match from an application match, so "application URN reused" is the same stubbed response as a case match. **Corrected 2026-12-07**: progression no longer reports application URNs; application-URN reuse is proven by the Part C IT (tasks T058).
 10. `mvn clean install`, then `./runIntegrationTests.sh`, then the review loop and PR.
 
 ## Risks
@@ -165,8 +178,10 @@ cpp-context-prosecution-casefile/                          (PR 2, after the prog
 | The framework mapper writes `null` fields, which would change event payloads | Step 6 serialisation test, with `@JsonInclude(NON_NULL)` as the fallback. |
 | Existing summons ITs fail closed with no stub | Register a default `{caseUrns:[]}` stub in the IT setup. |
 | Progression index lag (a case or application created just before submission) | The backstop after approval stays in place (User Story 2). |
-| `court_application_case` row deleted (hearing deletion or BDF) frees the URN | Expected: the application no longer exists. SR rejection does not delete it (R11). |
-| Index build on a large `court_application_case` in production | Use `CREATE INDEX CONCURRENTLY` if the progression team's Liquibase conventions allow it (it needs `runInTransaction="false"`). Confirm with the progression owners. |
+| ~~`court_application_case` deletion / index build~~ | No longer applicable: the source and its index changelog were removed 2026-12-07. A local or dev database that ran a CIVIL-BULK snapshot may keep an unused index; drop it by hand if needed (not run in production). |
+| Part C misses an application URN reused as a **member** row (spec O1) | Documented as a known limitation; user decision pending. |
+| Part C async window: `groupId` is recorded by the processor after parking | Backstop after approval; same class of window as the progression lookup. |
+| Part C extra aggregate load per summons group | One small stream read after `evaluate`, so no idle-connection risk (R16). |
 | Latency for 5000 URNs (13 sequential calls) | Accepted for v1. Log the batch count and timing at INFO, and revisit parallelism if it becomes a problem. |
 
 ## Complexity Tracking

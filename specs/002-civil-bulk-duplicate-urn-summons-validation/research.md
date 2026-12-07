@@ -112,6 +112,8 @@ Each item gives the decision, the rationale, and the alternatives considered.
 
 ## R11. Where an existing summons application's URN lives (added 2026-11-30, Decision 3 → in scope)
 
+> **Superseded for civil group summons by R15 (2026-12-07).** Step 3 below does not happen for these applications, so `court_application_case` has no row for them.
+
 - **Decision**: match `court_application_case.case_reference` in progression's viewstore, in the same `case-exist-by-caseurn-list` query.
 - **Trace**:
   1. PCF `GroupCasesParkedForApprovalToCourtApplicationProceedingsConverter.java:101` sends the court application with **one** `courtApplicationCase`, the master case, whose `caseURN` is the master `prosecutorCaseReference`.
@@ -124,13 +126,17 @@ Each item gives the decision, the rationale, and the alternatives considered.
 
 ## R12. Query and index for `court_application_case`
 
+> **Reverted 2026-12-07 (R15).** The repository method, the query's use of it, and the index were removed from progression `team/civil-bulk`; the changelog `add-index-court-application-case-upper-case-reference.xml` and its include were deleted outright (it never ran in production, so no drop changeset is needed).
+
 - **Decision**: add `CourtApplicationCaseRepository.findCaseReferencesIn(List<String>)`, a DeltaSpike `@Query("select distinct upper(e.caseReference) from CourtApplicationCaseEntity e where upper(e.caseReference) in (:caseUrns)")`. Add a progression viewstore Liquibase changelog creating the index `idx_court_application_case_upper_case_reference ON court_application_case (UPPER(case_reference))`.
 - **Rationale**: `case_reference` is stored as received (not upper-cased, see `processCourtApplicationAddedToCase`), so matching must be case-insensitive. No index exists on this column, and without one each batch of 400 would scan the whole table.
 - **Note**: a functional index needs a `<sql>` changeset. It must be registered in the progression viewstore liquibase master file, otherwise it never applies (CLAUDE.md gotcha 3, which applies to progression too).
 
 ## R13. Union semantics and response
 
-- **Decision**: the view returns the distinct, upper-cased union of (1) `search_prosecution_case.reference` and (2) `court_application_case.case_reference`. The response does not say which source matched.
+> **Reverted 2026-12-07**: the view returns `search_prosecution_case.reference` matches only.
+
+- **Decision** (original): the view returns the distinct, upper-cased union of (1) `search_prosecution_case.reference` and (2) `court_application_case.case_reference`. The response does not say which source matched.
 - **Rationale**: PCF treats both the same way (same flag, same rule, same `DUPLICATED_PROSECUTION`). Non-summons applications linked to existing cases are already covered by (1), so including them in (2) changes nothing.
 - **Known window**: `court_application_case` is written asynchronously. A second submission that arrives seconds after the first can slip through; the backstop after approval (`civil-case-exists`) still applies.
 
@@ -142,3 +148,34 @@ Each item gives the decision, the rationale, and the alternatives considered.
 - **Known limitations (state them in the PR):**
   - Nothing is re-checked when a parked group is approved. The `civil-case-exists` backstop covers cases.
   - Two summons submissions with the same URN that are both in flight before progression has projected the first application can both pass. The backstop applies.
+
+## R15. `court_application_case` is empty for civil group summons applications; options (2026-12-03, decided 2026-12-07)
+
+- **Finding** (verified on progression `team/civil-bulk`, 2026-12-03): PCF sends civil group summons applications with a `FIRST_HEARING` application type. `ApplicationAggregate.isApplicationLinkedToCase()` excludes `FIRST_HEARING`, so `court-application-added-to-case` is never raised and `court_application_case` never gets a row. R11 step 3 does not apply; the progression lookup cannot see these application URNs.
+- **Options considered**:
+  - **A.** Query `court_application.payload` with `CAST(payload AS jsonb)` (optionally with an expression index). **Rejected by the user**: full-table JSON parsing on a large table.
+  - **B.** A new indexed `application_reference` column in progression, plus a backfill. Works, but needs another progression schema change and release.
+  - **C.** Make progression write `court_application_case` for `FIRST_HEARING`. Changes the table's meaning for every consumer. Not recommended.
+  - **D.** PCF-only: check the incoming master case's own `ProsecutionCaseFile` aggregate. **Chosen 2026-12-07.**
+- **Why D works** (code references):
+  1. staging-civil `ProsecutionEventProcessor.selectGroupMaster()` marks `groupProsecutions.get(0)` as master; one-case submissions go to `initiate-cc-prosecution` instead (`initiatePCFCommand`).
+  2. staging-civil `SystemIdMapperService.getCppCaseIdMapFor()` → `resolveTargetIdFor()` reuses an existing URN→caseId mapping (random UUID only for a new URN), so the same master URN gives the same `caseId` and the same PCF stream.
+  3. PCF `GroupCasesParkedForApprovalEventProcessor.sendPrivateCommandRecordGroupId()` → `RecordGroupIdForSummonsApplicationHandler` → `ProsecutionCaseFile.recordGroupIdForSummonsApplication()` applies `GroupIdRecordedForSummonsApplication` on the master stream (`ProsecutionCaseFile.java` ~1420 sets `groupId`).
+  4. No mutator clears `groupId`, including `SummonsApplicationRejected`. `SummonsApplicationHandler.approveCaseDefendantsAsSummonsApplicationApproved` routes on `isNull(getGroupId())`.
+  5. Approval never re-runs `receiveCCCase` / `receiveSjpProsecution` on the master stream (their only callers are `CcProsecutionHandler`, `SjpProsecutionHandler` and SPI error correction), so adding `groupId` to `summonsApplicationAlreadyExistsForUrn()` cannot reject an approved group's own cases.
+- **Side benefit**: today a later one-case summons that reused a group's master URN would be parked on the same stream and, on approval, routed to the **old** group via `getGroupId()`. Part C rejects it at creation.
+- **Limits**: master position only (spec O1); exact-match URN mapping (O2); deletion in progression doesn't free the URN (O3); short async window before `groupId` is recorded (backstop applies).
+
+## R16. Where the master check runs (2026-12-07)
+
+- **Decision**: in `GroupProsecutionHandler`, **after** `GroupProsecutionReceiver.evaluate(...)`. If the master URN is used, post-process the evaluated events with `GroupProsecutionReceiver.rejectForMasterUrnInUse(...)`.
+- **Rationale**: commit `494e533b` (2026-10-28) moved the group aggregate load after `evaluate` because "an event-store connection opened first sits idle in the transaction and is closed by Postgres" for large groups. Loading the master aggregate first would reintroduce that. Re-running `evaluate` after setting the flag was rejected for the same reason (the connection would then be open during the second evaluation).
+- **Read-only**: the handler never appends to the master stream, so there is no extra optimistic-lock contention on it.
+- **Idempotency**: if the master stream's `groupId` equals the incoming `groupId`, the command is a redelivery of the same application and is not rejected.
+
+## R17. Removing the `court_application_case` source from progression (2026-12-07)
+
+- **Decision** (user): remove it on progression `team/civil-bulk`, since that table never records civil group summons applications.
+- **Changes**: `ProsecutionCaseQuery.caseExistsByCaseUrnList` queries `searchCaseRepository.findReferencesIn` only; `CourtApplicationCaseRepository.findCaseReferencesIn` and its repository tests removed; view tests now assert the court-application repository is never touched by this query; the two court-application ITs in `CaseExistByCaseUrnListIT` removed; RAML and response-schema descriptions say "existing prosecution case".
+- **Liquibase**: `add-index-court-application-case-upper-case-reference.xml` and its include in `view-store-db-changelog.xml` were **deleted** (user decision): the changeset never ran in production, so no drop changeset is needed. A dev or local database that ran a CIVIL-BULK snapshot (17.0.318 onwards) may keep an unused `idx_court_application_case_upper_case_reference` (and a `databasechangelog` row); both are harmless.
+- **No coverage lost**: non-summons applications in `court_application_case` (breach and similar) are linked to cases that already exist, so `search_prosecution_case` already reports those URNs.

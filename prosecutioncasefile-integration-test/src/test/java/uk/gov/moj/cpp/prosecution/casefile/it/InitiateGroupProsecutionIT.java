@@ -248,9 +248,10 @@ public class InitiateGroupProsecutionIT extends BaseIT {
         initiateGroupProsecutionHelper.verifyInitiateCourtProceedingsForGroupCasesCommandHasInitialFee(caseId1.toString(), "SATISFIED", PAYMENT_REFERENCE);
     }
 
-    // paymentReference stays mandatory for criminal group prosecutions.
+    // paymentReference is optional for every group prosecution, but the group flow only accepts civil defendants,
+    // so a criminal group is rejected by business validation whether or not a payment reference is passed
     @Test
-    void shouldValidateCriminalGroupCasesWhenPaymentReferenceIsPassed() {
+    void shouldRejectCriminalGroupCasesWhenPaymentReferenceIsPassed() {
         final String payload = asCriminal(withPaymentReference(replaceValues(readFile(CIVIL_GROUP_PROSECUTION_WITHOUT_PAYMENT_REFERENCE), "O"), PAYMENT_REFERENCE));
         final InitiateGroupProsecutionHelper initiateGroupProsecutionHelper = new InitiateGroupProsecutionHelper();
         initiateGroupProsecutionHelper.initiateGroupProsecution(payload);
@@ -260,14 +261,13 @@ public class InitiateGroupProsecutionIT extends BaseIT {
     }
 
     @Test
-    void shouldNotAcceptCriminalGroupCasesWhenPaymentReferenceIsNotPassed() throws InterruptedException {
+    void shouldRejectCriminalGroupCasesWhenPaymentReferenceIsNotPassed() {
         final String payload = asCriminal(replaceValues(readFile(CIVIL_GROUP_PROSECUTION_WITHOUT_PAYMENT_REFERENCE), "O"));
         final InitiateGroupProsecutionHelper initiateGroupProsecutionHelper = new InitiateGroupProsecutionHelper();
         initiateGroupProsecutionHelper.initiateGroupProsecution(payload);
 
-        // rejected by the group-prosecution schema in the command handler, so it never reaches validation
-        initiateGroupProsecutionHelper.thenNoPublicGroupProsecutionRejectedEventShouldBeRaised(15);
-        initiateGroupProsecutionHelper.verifyNoInitiateCourtProceedingsForGroupCasesCommand(caseId1.toString(), 5);
+        final JsonEnvelope rejectedEvent = initiateGroupProsecutionHelper.thenPublicGroupProsecutionRejectedEventShouldBeRaised();
+        assertThat(rejectedEvent.payloadAsJsonObject().getString("groupId"), is(groupId.toString()));
     }
 
     @Test

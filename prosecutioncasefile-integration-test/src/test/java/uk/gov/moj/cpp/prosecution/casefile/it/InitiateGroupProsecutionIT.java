@@ -67,6 +67,8 @@ public class InitiateGroupProsecutionIT extends BaseIT {
     private static final String PUBLIC_COURT_APPLICATION_SUMMONS_REJECTED = "public.progression.court-application-summons-rejected";
     private static final String PUBLIC_GROUP_PROSECUTION_CASES_CREATED = "public.progression.group-prosecution-cases-created";
     private static final String CREATE_GROUP_CASE_FEATURE = "create-or-result-bulk-complaints-lists";
+    private static final String CIVIL_GROUP_PROSECUTION_WITHOUT_PAYMENT_REFERENCE = "command-json/prosecutioncasefile.command.initiate-civil-group-prosecution-without-payment-reference.json";
+    private static final String PAYMENT_REFERENCE = "PBA0012345";
 
     private UUID groupId;
     private UUID externalId;
@@ -200,6 +202,72 @@ public class InitiateGroupProsecutionIT extends BaseIT {
         initiateGroupProsecutionHelper.initiateGroupProsecution(payload);
         initiateGroupProsecutionHelper.thenPrivateGroupCasesReceivedEventShouldBeRaised();
         initiateGroupProsecutionHelper.verifyInitiateCourtProceedingsForGroupCasesCommand(caseId1.toString());
+    }
+
+    // paymentReference is optional for civil bulk cases, the same as for a single civil case
+    @Test
+    void shouldInitiateCourtProceedingsForApplicationWithOutstandingFeeWhenPaymentReferenceIsNotPassed() {
+        final String payload = replaceValues(readFile(CIVIL_GROUP_PROSECUTION_WITHOUT_PAYMENT_REFERENCE), "S"); //"S" = SUMMONS
+        final InitiateGroupProsecutionHelper initiateGroupProsecutionHelper = new InitiateGroupProsecutionHelper();
+        initiateGroupProsecutionHelper.initiateGroupProsecution(payload);
+        initiateGroupProsecutionHelper.thenPrivateGroupCasesParkedForApprovalEventShouldBeRaised();
+        initiateGroupProsecutionHelper.verifyInitiateCourtProceedingsForApplicationCommandHasCivilFee(caseId1.toString(), "OUTSTANDING", null);
+        initiateGroupProsecutionHelper.verifyGroupCasesSummonsDocumentHasFee("OUTSTANDING", null);
+        initiateGroupProsecutionHelper.verifyAddCourtDocumentCalled(caseId1.toString());
+
+        final JsonEnvelope parkedForSummonsApplicationApprovalEvent = initiateGroupProsecutionHelper.thenPublicGroupParkedForSummonsApplicationApprovalEventShouldBeRaised();
+        assertThat(parkedForSummonsApplicationApprovalEvent.payloadAsJsonObject().getString("groupId"), is(groupId.toString()));
+    }
+
+    @Test
+    void shouldInitiateCourtProceedingsForApplicationWithSatisfiedFeeWhenPaymentReferenceIsPassed() {
+        final String payload = withPaymentReference(replaceValues(readFile(CIVIL_GROUP_PROSECUTION_WITHOUT_PAYMENT_REFERENCE), "S"), PAYMENT_REFERENCE); //"S" = SUMMONS
+        final InitiateGroupProsecutionHelper initiateGroupProsecutionHelper = new InitiateGroupProsecutionHelper();
+        initiateGroupProsecutionHelper.initiateGroupProsecution(payload);
+        initiateGroupProsecutionHelper.thenPrivateGroupCasesParkedForApprovalEventShouldBeRaised();
+        initiateGroupProsecutionHelper.verifyInitiateCourtProceedingsForApplicationCommandHasCivilFee(caseId1.toString(), "SATISFIED", PAYMENT_REFERENCE);
+        initiateGroupProsecutionHelper.verifyGroupCasesSummonsDocumentHasFee("SATISFIED", PAYMENT_REFERENCE);
+        initiateGroupProsecutionHelper.verifyAddCourtDocumentCalled(caseId1.toString());
+    }
+
+    @Test
+    void shouldInitiateCourtProceedingsForGroupCasesWithOutstandingInitialFeeWhenPaymentReferenceIsNotPassed() {
+        final String payload = replaceValues(readFile(CIVIL_GROUP_PROSECUTION_WITHOUT_PAYMENT_REFERENCE), "O");
+        final InitiateGroupProsecutionHelper initiateGroupProsecutionHelper = new InitiateGroupProsecutionHelper();
+        initiateGroupProsecutionHelper.initiateGroupProsecution(payload);
+        initiateGroupProsecutionHelper.thenPrivateGroupCasesReceivedEventShouldBeRaised();
+        initiateGroupProsecutionHelper.verifyInitiateCourtProceedingsForGroupCasesCommandHasInitialFee(caseId1.toString(), "OUTSTANDING", null);
+    }
+
+    @Test
+    void shouldInitiateCourtProceedingsForGroupCasesWithSatisfiedInitialFeeWhenPaymentReferenceIsPassed() {
+        final String payload = withPaymentReference(replaceValues(readFile(CIVIL_GROUP_PROSECUTION_WITHOUT_PAYMENT_REFERENCE), "O"), PAYMENT_REFERENCE);
+        final InitiateGroupProsecutionHelper initiateGroupProsecutionHelper = new InitiateGroupProsecutionHelper();
+        initiateGroupProsecutionHelper.initiateGroupProsecution(payload);
+        initiateGroupProsecutionHelper.thenPrivateGroupCasesReceivedEventShouldBeRaised();
+        initiateGroupProsecutionHelper.verifyInitiateCourtProceedingsForGroupCasesCommandHasInitialFee(caseId1.toString(), "SATISFIED", PAYMENT_REFERENCE);
+    }
+
+    // paymentReference is optional for every group prosecution, but the group flow only accepts civil defendants,
+    // so a criminal group is rejected by business validation whether or not a payment reference is passed
+    @Test
+    void shouldRejectCriminalGroupCasesWhenPaymentReferenceIsPassed() {
+        final String payload = asCriminal(withPaymentReference(replaceValues(readFile(CIVIL_GROUP_PROSECUTION_WITHOUT_PAYMENT_REFERENCE), "O"), PAYMENT_REFERENCE));
+        final InitiateGroupProsecutionHelper initiateGroupProsecutionHelper = new InitiateGroupProsecutionHelper();
+        initiateGroupProsecutionHelper.initiateGroupProsecution(payload);
+
+        final JsonEnvelope rejectedEvent = initiateGroupProsecutionHelper.thenPublicGroupProsecutionRejectedEventShouldBeRaised();
+        assertThat(rejectedEvent.payloadAsJsonObject().getString("groupId"), is(groupId.toString()));
+    }
+
+    @Test
+    void shouldRejectCriminalGroupCasesWhenPaymentReferenceIsNotPassed() {
+        final String payload = asCriminal(replaceValues(readFile(CIVIL_GROUP_PROSECUTION_WITHOUT_PAYMENT_REFERENCE), "O"));
+        final InitiateGroupProsecutionHelper initiateGroupProsecutionHelper = new InitiateGroupProsecutionHelper();
+        initiateGroupProsecutionHelper.initiateGroupProsecution(payload);
+
+        final JsonEnvelope rejectedEvent = initiateGroupProsecutionHelper.thenPublicGroupProsecutionRejectedEventShouldBeRaised();
+        assertThat(rejectedEvent.payloadAsJsonObject().getString("groupId"), is(groupId.toString()));
     }
 
     @Test
@@ -665,6 +733,24 @@ public class InitiateGroupProsecutionIT extends BaseIT {
     }
 
     // initiationCode "O" = OTHER (civil group case path), "S" = SUMMONS (summons application path)
+    private static String withPaymentReference(final String payload, final String paymentReference) {
+        final JSONObject initiateGroupProsecution = new JSONObject(payload);
+        final JSONArray groupProsecutions = initiateGroupProsecution.getJSONArray("groupProsecutions");
+        for (int i = 0; i < groupProsecutions.length(); i++) {
+            groupProsecutions.getJSONObject(i).put("paymentReference", paymentReference);
+        }
+        return initiateGroupProsecution.toString();
+    }
+
+    private static String asCriminal(final String payload) {
+        final JSONObject initiateGroupProsecution = new JSONObject(payload);
+        final JSONArray groupProsecutions = initiateGroupProsecution.getJSONArray("groupProsecutions");
+        for (int i = 0; i < groupProsecutions.length(); i++) {
+            groupProsecutions.getJSONObject(i).put("isCivil", false);
+        }
+        return initiateGroupProsecution.toString();
+    }
+
     private String replaceValues(final String payload, final String initiationCode) {
         return payload
                 .replace("CASE_ID_1", this.caseId1.toString())

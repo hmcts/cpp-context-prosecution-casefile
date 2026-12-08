@@ -274,9 +274,32 @@ public class CcProsecutionValidationRuleProvider {
             REQUISITION.getCode(), Stream.of(COMMON_DEFENDANT_RULE_SET, SPI_DEFENDANT_RULE_SET, REQUISITION_DEFENDANT_RULE_SET).flatMap(Collection::stream).toList(),
             OTHER.getCode(), Stream.of(COMMON_DEFENDANT_RULE_SET, SPI_DEFENDANT_RULE_SET, OTHER_DEFENDANT_RULE_SET).flatMap(Collection::stream).toList(),
             SJP.getCode(), SPI_DEFENDANT_RULE_SET_FOR_INITIATION_CODE);
+    /**
+     * Defendant rules that single civil cases run (via the common and SPI sets) and civil bulk submissions also need.
+     * Kept out of {@link #GROUP_CIVIL_DEFENDANT_RULE_SET} because MCC civil combines that set with the common set,
+     * which already holds these rules, and the rule executor does not de-duplicate problems.
+     */
+    private static final List<ValidationRule<DefendantWithReferenceData, ReferenceDataQueryService>> GROUP_CIVIL_ONLY_DEFENDANT_RULE_SET = unmodifiableList(asList(
+            new SelfDefinedEthnicityValidationAndEnricherRule(),
+            new ParentGuardianSelfDefinedEthnicityValidationAndEnricherRule(),
+            new ObservedEthnicityValidationAndEnricherRule(),
+            new ParentGuardianObservedEthnicityValidationAndEnricherRule(),
+            new IndividualDefendantPrimaryEmailAddressValidationRule(),
+            new IndividualDefendantSecondaryEmailAddressValidationRule(),
+            new CorporateDefendantPrimaryEmailAddressValidationRule(),
+            new CorporateDefendantSecondaryEmailAddressValidationRule(),
+            new ParentGuardianPrimaryEmailAddressValidationRule(),
+            new ParentGuardianSecondaryEmailAddressValidationRule(),
+            new DefendantPerceivedBirthYearValidationRule(),
+            new PostCodeValidationRule()
+    ));
+
+    private static final List<ValidationRule<DefendantWithReferenceData, ReferenceDataQueryService>> GROUP_CIVIL_BULK_DEFENDANT_RULE_SET =
+            Stream.of(GROUP_CIVIL_DEFENDANT_RULE_SET, GROUP_CIVIL_ONLY_DEFENDANT_RULE_SET).flatMap(Collection::stream).toList();
+
     private static final Map<String, List<ValidationRule<DefendantWithReferenceData, ReferenceDataQueryService>>> defendantValidationMapForGroupCivilCases = of(
-            SUMMONS.getCode(), GROUP_CIVIL_DEFENDANT_RULE_SET,
-            OTHER.getCode(), GROUP_CIVIL_DEFENDANT_RULE_SET);
+            SUMMONS.getCode(), GROUP_CIVIL_BULK_DEFENDANT_RULE_SET,
+            OTHER.getCode(), GROUP_CIVIL_BULK_DEFENDANT_RULE_SET);
 
     private static final List<ValidationRule<DefendantWithReferenceData, ReferenceDataQueryService>> SINGLE_CIVIL_CASE_ONLY_RULE_SET_FOR_SUMMONS = unmodifiableList(asList(
             new ArrestDateValidationRuleForCivil(),

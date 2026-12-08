@@ -574,11 +574,13 @@ public class InitiateGroupProsecutionIT extends BaseIT {
     /**
      * Covers the PENDING -> FAILED status transition for a civil group submission rejected for
      * OFFENCE_CODE_NOT_SUPPORTED (an offence code reference data doesn't recognise) — CPCI's
-     * business-validation-failure scenario. Deliberately a single defendant/single case so only
-     * the offence-code rule fires (not the unrelated more-than-one-defendant group rule).
+     * business-validation-failure scenario. Deliberately a single defendant/single case so the
+     * unrelated more-than-one-defendant group rule does not fire. The defendant also carries an
+     * unknown self-defined and observed ethnicity and a malformed email, which civil bulk now
+     * validates like a single civil case (CAD-2042 Part E), so those defendant problems are reported too.
      */
     @Test
-    void shouldRaiseGroupProsecutionRejectedWhenOffenceCodeIsNotSupported() {
+    void shouldRaiseGroupProsecutionRejectedWhenOffenceCodeIsNotSupportedOrDefendantDetailsAreInvalid() {
         final String payload = replaceValues(readFile("command-json/prosecutioncasefile.command.initiate-civil-group-prosecution-invalid-offence-code.json"), "O");
         final InitiateGroupProsecutionHelper initiateGroupProsecutionHelper = new InitiateGroupProsecutionHelper();
         initiateGroupProsecutionHelper.initiateGroupProsecution(payload);
@@ -586,22 +588,30 @@ public class InitiateGroupProsecutionIT extends BaseIT {
         assertThat(rejectedEvent.payloadAsJsonObject().getString("channel"), is("CIVIL"));
         // OFFENCE_CODE_NOT_SUPPORTED is a defendant/offence-level problem, so it is carried on
         // defendantErrors rather than caseErrors (which is reserved for case-level validation rules).
-        assertThat(rejectedEvent.payloadAsJsonObject().get("defendantErrors").toString(), containsString("OFFENCE_CODE_NOT_SUPPORTED"));
+        assertDefendantErrorsForInvalidOffenceCodeAndDefendantDetails(rejectedEvent);
     }
 
     /**
-     * Same business-validation-failure scenario as shouldRaiseGroupProsecutionRejectedWhenOffenceCodeIsNotSupported
+     * Same business-validation-failure scenario as shouldRaiseGroupProsecutionRejectedWhenOffenceCodeIsNotSupportedOrDefendantDetailsAreInvalid
      * but for a civil SUMMONS submission (initiationCode "S") rather than a plain civil group case ("O") —
      * offence-code validation runs before the S/O initiation-code branch, so it should reject identically.
      */
     @Test
-    void shouldRaiseGroupProsecutionRejectedWhenOffenceCodeIsNotSupportedForSummonsApplication() {
+    void shouldRaiseGroupProsecutionRejectedWhenOffenceCodeIsNotSupportedOrDefendantDetailsAreInvalidForSummonsApplication() {
         final String payload = replaceValues(readFile("command-json/prosecutioncasefile.command.initiate-civil-group-prosecution-invalid-offence-code.json"), "S");
         final InitiateGroupProsecutionHelper initiateGroupProsecutionHelper = new InitiateGroupProsecutionHelper();
         initiateGroupProsecutionHelper.initiateGroupProsecution(payload);
         final JsonEnvelope rejectedEvent = initiateGroupProsecutionHelper.thenPublicGroupProsecutionRejectedEventShouldBeRaised();
         assertThat(rejectedEvent.payloadAsJsonObject().getString("channel"), is("CIVIL"));
-        assertThat(rejectedEvent.payloadAsJsonObject().get("defendantErrors").toString(), containsString("OFFENCE_CODE_NOT_SUPPORTED"));
+        assertDefendantErrorsForInvalidOffenceCodeAndDefendantDetails(rejectedEvent);
+    }
+
+    private static void assertDefendantErrorsForInvalidOffenceCodeAndDefendantDetails(final JsonEnvelope rejectedEvent) {
+        final String defendantErrors = rejectedEvent.payloadAsJsonObject().get("defendantErrors").toString();
+        assertThat(defendantErrors, containsString("OFFENCE_CODE_NOT_SUPPORTED"));
+        assertThat(defendantErrors, containsString("DEFENDANT_SELF_DEFINED_ETHNICITY_INVALID"));
+        assertThat(defendantErrors, containsString("DEFENDANT_OBSERVED_ETHNICITY_INVALID"));
+        assertThat(defendantErrors, containsString("DEFENDANT_PRIMARY_EMAIL_ADDRESS_INVALID"));
     }
 
     @Test

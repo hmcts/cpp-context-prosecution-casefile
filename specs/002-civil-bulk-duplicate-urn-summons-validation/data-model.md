@@ -17,7 +17,7 @@ No new aggregate state, domain events, viewstore tables or Liquibase changelogs.
 | Field | Type | Notes |
 |---|---|---|
 | `prosecution`, `referenceDataVO`, `externalId` | existing | |
-| **`caseUrnExistsInCp`** | `Boolean` | **new**. Copied by `GroupProsecutionCaseFile.convertToProsecutionWithReferenceData`, and read by `CaseUrnAlreadyExistsValidationRule`. `null` on every non-group path. |
+| **`caseUrnExistsInCp`** | `Boolean` | **new**. Copied by `GroupProsecutionCaseFile.convertToProsecutionWithReferenceData`, and read by `CaseUrnAlreadyExistsValidationRule`. `null` on every non-group path until Part D, which sets it in `InitiateCCProsecutionApi` for single civil summons and must keep it through the three aggregate rebuilds (R19). |
 
 ### GroupProsecutionList: unchanged
 
@@ -102,3 +102,23 @@ New query method: `ProsecutionCaseFile.isUrnUsedBySummonsApplication()` = `group
   "defendantErrors": []
 }
 ```
+
+## Part D: single-case civil summons (2026-12-07, not implemented)
+
+| Object | Change |
+|---|---|
+| `prosecutioncasefile.command.initiate-prosecution-with-reference-data.json` | optional `caseUrnExistsInCp: boolean` (D4) |
+| `ProsecutionWithReferenceData` | no new field (added by Part B); its value must survive `setCivilFees`, `getDeduplicatedProsecution`, `updateInitiationCodeForNewDefendantsForSpi` (D2) |
+| `CaseUrnAlreadyExistsValidationRule` | unchanged; already in `getCaseValidationRulesForCivil("S")` |
+| `ProsecutionCaseFile` aggregate state | unchanged; no new event or mutator |
+
+**Resulting event (existing schema)**: `CcProsecutionRejected` with `civilCaseErrors = [{ prosecutorCaseReference: <urn>, problems: [DUPLICATED_PROSECUTION] }]` (built by `toCivilCaseErrors`). One `DUPLICATED_PROSECUTION` per URN even when the aggregate guard also fires (D3, O5).
+
+## Part E: defendant rule parity for civil bulk submissions (2026-12-08, not implemented)
+
+| Object | Change |
+|---|---|
+| `CcProsecutionValidationRuleProvider` | new `GROUP_CIVIL_ONLY_DEFENDANT_RULE_SET` (the 12 Part E rules) and `GROUP_CIVIL_BULK_DEFENDANT_RULE_SET` = `GROUP_CIVIL_DEFENDANT_RULE_SET` + that set, mapped to `SUMMONS` and `OTHER` in `defendantValidationMapForGroupCivilCases` (E1; O6, O7 decided). `GROUP_CIVIL_DEFENDANT_RULE_SET` is unchanged (MCC civil uses it) |
+| Rules, schemas, events, aggregate state | unchanged |
+
+**Resulting event (existing schema)**: `GroupProsecutionRejected` with `defendantErrors = [{ prosecutorDefendantReference: <ref>, problems: [{ code: <rule's code>, values: [{ key: <field key>, value: <submitted value> }] }] }]`. Example: `DEFENDANT_SELF_DEFINED_ETHNICITY_INVALID` / `individual_selfDefinedInformation_ethnicity`.

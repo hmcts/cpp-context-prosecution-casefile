@@ -14,6 +14,8 @@ Reject a civil bulk **summons** group at creation when any case URN is already *
 - **The backstop after approval is unchanged.** Progression unavailable means fail-closed.
 - **Part C (amendment 2026-12-07, PR 3)**: progression's `court_application_case` is never written for civil group summons applications (R15), so the application-URN half is done in PCF: after `evaluate`, `GroupProsecutionHandler` reads the master case's own `ProsecutionCaseFile` (same URN → same `caseId`) and, if it records another summons application, turns the result into `GroupProsecutionRejected` with `caseErrors[masterUrn]` (R16). No contract change.
 
+- **Part D (amendment 2026-12-07, PR 4, CAD-2042, not started)**: single-case civil summons (`initiate-cc-prosecution`, `isCivil`, initiation code `S`) gets the same progression lookup in `InitiateCCProsecutionApi`; the flag is carried through three `ProsecutionWithReferenceData` rebuilds in the aggregate (R19) so the existing rule can reject with `CcProsecutionRejected`. One optional schema field; no event, subscription or progression change.
+
 ## Technical Context
 
 **Language/Version**: Java 17 (both repos)
@@ -53,12 +55,13 @@ Planning research is in [research.md](research.md) (R1–R16). Part C leaves thr
 specs/002-civil-bulk-duplicate-urn-summons-validation/
 ├── spec.md
 ├── plan.md          # this file
-├── research.md      # code walkthrough + Phase 0 decisions R1–R13
+├── research.md      # code walkthrough + Phase 0 decisions R1–R19
 ├── data-model.md
 ├── quickstart.md
 ├── contracts/
 │   ├── progression.query.case-exist-by-caseurn-list.md
-│   └── prosecutioncasefile.command.initiate-group-prosecution-with-reference-data.md
+│   ├── prosecutioncasefile.command.initiate-group-prosecution-with-reference-data.md
+│   └── prosecutioncasefile.command.initiate-prosecution-with-reference-data.md   # Part D
 └── tasks.md         # /speckit-tasks (not created yet)
 ```
 
@@ -134,6 +137,29 @@ cpp-context-prosecution-casefile/                          (PR 2, after the prog
 
 Files: `ProsecutionCaseFile.java`, `GroupProsecutionReceiver.java`, `CaseUrnAlreadyExistsValidationRule.java`, `GroupProsecutionHandler.java`, their tests, and `InitiateGroupProsecutionIT.java`. Constitution check unchanged: no contract or event change (I, VI), command side only (II), no new logging of URNs (VII), TDD (VIII).
 
+### PR 4: PCF Part D (CAD-2042, branch to be cut from `team/civil-bulk`), see tasks Phase 11
+
+1. **Contract first**: optional `caseUrnExistsInCp` on `prosecutioncasefile.command.initiate-prosecution-with-reference-data.json` (D4).
+2. **Red, then green**: `ProsecutionCaseFileTest` civil summons with the flag → `CcProsecutionRejected.civilCaseErrors[urn]` `DUPLICATED_PROSECUTION`. Red today because the flag is dropped (R19). Then D2 (copy the flag in `setCivilFees`, `getDeduplicatedProsecution`, `updateInitiationCodeForNewDefendantsForSpi`).
+3. **Red, then green**: one problem per URN when the aggregate guard also fires (D3, after O5 is decided).
+4. **Red, then green**: accepted single civil summons → no `caseUrnExistsInCp` in `CcCaseReceived` / `DefendantsParkedForSummonsApplicationApproval` payloads (D5).
+5. **Red, then green**: `InitiateCCProsecutionApiTest` (D1): civil `S` used/unused; non-civil, non-`S`, blank URN → no call; exception propagates, nothing sent.
+6. **ITs** (D6): default `stubCaseExistByCaseUrnListNoneUsed()` in every single-civil-summons IT; new reject/accept scenarios in `InitiateCCProsecutionIT`.
+7. `mvn clean install`, the affected ITs, then the full suite, review loop, PR.
+
+Files: `InitiateCCProsecutionApi.java`, `ProsecutionCaseFileHelper.java`, `ProsecutionCaseFile.java`, the command schema (and sample), their tests, `InitiateCCProsecutionIT.java` and the other single-civil-summons ITs. Constitution: I (schema first), II (command side only; listener and processor unchanged), VI (no subscription change), VII (no URNs in logs), VIII (TDD).
+
+### PR 5: PCF Part E (CAD-2042, branch to be cut from `team/civil-bulk`), see tasks Phase 12
+
+1. **Red, then green**: `CcProsecutionValidationRuleProviderTest`: bulk civil `S` and `O` defendant rules contain each of the 12 Part E rules once and none of the excluded ones (O6, O7 decided); single civil and MCC civil lists unchanged.
+2. **Red, then green**: `GroupProsecutionReceiverTest`: one test per Part E area (ethnicity, email, perceived birth year, post code) → `GroupProsecutionRejected.defendantErrors` with that code; valid → parked; bulk `O` invalid → rejected, valid → `GroupCasesReceived`.
+3. E1: new `GROUP_CIVIL_BULK_DEFENDANT_RULE_SET` (`GROUP_CIVIL_DEFENDANT_RULE_SET` + 12 rules) mapped to `SUMMONS` and `OTHER` in `defendantValidationMapForGroupCivilCases`. `GROUP_CIVIL_DEFENDANT_RULE_SET` itself is unchanged, so MCC civil doesn't get duplicate problems.
+4. Fix any existing unit-test fixtures the new rules reject (test data only).
+5. **ITs** (E5): reject scenarios in `InitiateGroupProsecutionIT` for bulk `S` and bulk `O`; existing bulk ITs and the MCC civil IT stay green.
+6. `mvn clean install`, the affected ITs, then the full suite, review loop, PR.
+
+Files (as built 2026-12-08): `CcProsecutionValidationRuleProvider.java`, `CcProsecutionValidationRuleProviderTest.java` (existing test rewritten), `GroupProsecutionCaseFileTest.java` (one parameterised test), `InitiateGroupProsecutionIT.java` and the existing `initiate-civil-group-prosecution-invalid-offence-code.json` (extended, no new payload). Constitution: I and VI (no contract change), II (command side only), VIII (TDD). Independent of PR 4; can ship in either order.
+
 ### PR 2: PCF (`dev/CAD-1997-bulk-summons-duplicate-urn`)
 
 1. **Pin**: bump `progression.version` to the PR 1 release and check that the build resolves (R2 risk).
@@ -182,6 +208,12 @@ Files: `ProsecutionCaseFile.java`, `GroupProsecutionReceiver.java`, `CaseUrnAlre
 | Part C misses an application URN reused as a **member** row (spec O1) | Documented as a known limitation; user decision pending. |
 | Part C async window: `groupId` is recorded by the processor after parking | Backstop after approval; same class of window as the progression lookup. |
 | Part C extra aggregate load per summons group | One small stream read after `evaluate`, so no idle-connection risk (R16). |
+| Part D: flag set in the API but dropped in the aggregate (R19) | First aggregate test exercises the full `receiveCCCase` path with civil fees and SPI-initiation-code rebuilds; it must fail before D2. |
+| Part D: existing single-civil-summons ITs fail closed (no progression stub) | Add the default stub to each such IT before enabling D1 (D6). |
+| Part D: a progression outage now also blocks single civil summons | Same fail-closed decision as the group path (Decision 5); scoped to civil `S` only, other channels never call progression. |
+| Part E: one bad defendant value now rejects a whole bulk submission (up to 5000 cases), including non-summons (`O`) groups that were previously received | Same behaviour as every other defendant rule on the group path; staging-civil already handles `GroupProsecutionRejected.defendantErrors`. |
+| Part E: staging-civil sends data that the 12 rules reject (unknown ethnicity codes, malformed emails or post codes) | Confirm with staging-civil before release. Today these are accepted (or silently dropped), so the first rejections may surface existing bad data. |
+| Part E: existing unit-test fixtures may break under the new rules | Fix the test data (tasks T085), never weaken the rules. |
 | Latency for 5000 URNs (13 sequential calls) | Accepted for v1. Log the batch count and timing at INFO, and revisit parallelism if it becomes a problem. |
 
 ## Complexity Tracking

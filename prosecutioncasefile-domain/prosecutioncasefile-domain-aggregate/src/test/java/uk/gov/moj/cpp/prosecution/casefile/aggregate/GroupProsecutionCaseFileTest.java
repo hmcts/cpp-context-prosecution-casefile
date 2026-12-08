@@ -17,6 +17,8 @@ import static uk.gov.moj.cpp.prosecution.casefile.aggregate.GroupProsecutionRece
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -28,6 +30,12 @@ import uk.gov.moj.cpp.prosecution.casefile.domain.ReferenceDataVO;
 import uk.gov.moj.cpp.prosecution.casefile.event.GroupCasesParkedForApproval;
 import uk.gov.moj.cpp.prosecution.casefile.event.GroupCasesReceived;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.CaseDetails;
+import uk.gov.moj.cpp.prosecution.casefile.json.schemas.SelfdefinedEthnicityReferenceData;
+import uk.gov.moj.cpp.prosecution.casefile.json.schemas.PersonalInformation;
+import uk.gov.moj.cpp.prosecution.casefile.json.schemas.ObservedEthnicityReferenceData;
+import uk.gov.moj.cpp.prosecution.casefile.json.schemas.DefendantProblem;
+import uk.gov.moj.cpp.prosecution.casefile.json.schemas.ContactDetails;
+import uk.gov.moj.cpp.prosecution.casefile.json.schemas.Address;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.CaseProblem;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.Channel;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.Defendant;
@@ -258,6 +266,94 @@ public class GroupProsecutionCaseFileTest {
         final CaseProblem caseProblem = caseProblemFor(((GroupProsecutionRejected) event).getCaseErrors(), URN_1);
         assertThat(caseProblem.getProblems().stream().map(Problem::getCode).toList(),
                 Matchers.containsInAnyOrder(ProblemCode.SUMMONS_CODE_INVALID.name(), ProblemCode.DUPLICATED_PROSECUTION.name()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {INITIATION_CODE_FOR_SUMMONS, INITIATION_CODE_CIVIL_CASE})
+    void shouldRejectCivilGroupWithDefendantProblemsThatSingleCivilCasesAlsoReport(final String initiationCode) {
+        when(referenceDataQueryService.retrieveOrganisationUnitWithCourtroom("C55BN00"))
+                .thenReturn(Optional.of(OrganisationUnitWithCourtroomReferenceData.organisationUnitWithCourtroomReferenceData().build()));
+        when(referenceDataQueryService.retrieveSelfDefinedEthnicity())
+                .thenReturn(asList(SelfdefinedEthnicityReferenceData.selfdefinedEthnicityReferenceData().withId(randomUUID()).withCode("W1").build()));
+        when(referenceDataQueryService.retrieveObservedEthnicity())
+                .thenReturn(asList(ObservedEthnicityReferenceData.observedEthnicityReferenceData().withId(randomUUID()).withEthnicityCode("1").build()));
+
+        final GroupProsecutionWithReferenceData invalidCase = withDefendantDetails(
+                buildGroupProsecutionWithReferenceData(initiationCode, randomUUID(), true, URN_1, "A"),
+                "INVALID-DEF", "ZZ", 99, "not-an-email", "XXXX", String.valueOf(LocalDate.now().getYear() + 1));
+        final GroupProsecutionWithReferenceData validCase = withDefendantDetails(
+                buildGroupProsecutionWithReferenceData(initiationCode, randomUUID(), false, URN_2, "A"),
+                "VALID-DEF", "W1", 1, "someone@example.com", "SW1A 1AA", "1990");
+        for (final GroupProsecutionWithReferenceData groupCase : asList(invalidCase, validCase)) {
+            final ReferenceDataVO referenceDataVO = new ReferenceDataVO();
+            referenceDataVO.setInitiationTypes(asList(initiationCode));
+            groupCase.setReferenceDataVO(referenceDataVO);
+        }
+        final GroupProsecutionList groupProsecutionList = new GroupProsecutionList(new ArrayList<>(asList(invalidCase, validCase)));
+        groupProsecutionList.setChannel(Channel.CIVIL);
+
+        final Object event = groupProsecutionCaseFile.receiveGroupProsecution(evaluate(groupProsecutionList, new ArrayList<>(), new ArrayList<>(), referenceDataQueryService)).findFirst().get();
+
+        assertThat(event, is(instanceOf(GroupProsecutionRejected.class)));
+        final List<DefendantProblem> defendantErrors = ((GroupProsecutionRejected) event).getDefendantErrors();
+        assertThat(defendantErrors, Matchers.hasSize(1));
+        assertThat(defendantErrors.get(0).getProsecutorDefendantReference(), is("INVALID-DEF"));
+        assertThat(defendantErrors.get(0).getProblems().stream().map(Problem::getCode).toList(), Matchers.containsInAnyOrder(
+                ProblemCode.DEFENDANT_SELF_DEFINED_ETHNICITY_INVALID.name(),
+                ProblemCode.DEFENDANT_PARENT_GUARDIAN_SELF_DEFINED_ETHNICITY_INVALID.name(),
+                ProblemCode.DEFENDANT_OBSERVED_ETHNICITY_INVALID.name(),
+                ProblemCode.DEFENDANT_PARENT_GUARDIAN_OBSERVED_ETHNICITY_INVALID.name(),
+                // individual (contact details) and corporate (emailAddress1/2) email rules both fire
+                ProblemCode.DEFENDANT_PRIMARY_EMAIL_ADDRESS_INVALID.name(),
+                ProblemCode.DEFENDANT_PRIMARY_EMAIL_ADDRESS_INVALID.name(),
+                ProblemCode.DEFENDANT_SECONDARY_EMAIL_ADDRESS_INVALID.name(),
+                ProblemCode.DEFENDANT_SECONDARY_EMAIL_ADDRESS_INVALID.name(),
+                ProblemCode.DEFENDANT_PARENT_GUARDIAN_PRIMARY_EMAIL_ADDRESS_INVALID.name(),
+                ProblemCode.DEFENDANT_PARENT_GUARDIAN_SECONDARY_EMAIL_ADDRESS_INVALID.name(),
+                ProblemCode.DEFENDANT_PERCEIVED_BIRTH_YEAR_IN_FUTURE.name(),
+                ProblemCode.INVALID_DEFENDANT_POST_CODE.name(),
+                ProblemCode.INVALID_DEFENDANT_INDIVIDUAL_POST_CODE.name(),
+                ProblemCode.INVALID_GUARDIAN_POST_CODE.name()));
+    }
+
+    private static GroupProsecutionWithReferenceData withDefendantDetails(final GroupProsecutionWithReferenceData groupCase, final String defendantReference,
+                                                                         final String selfDefinedEthnicity, final Integer observedEthnicity, final String email,
+                                                                         final String postcode, final String perceivedBirthYear) {
+        final GroupProsecution groupProsecution = groupCase.getGroupProsecution();
+        final Defendant defendant = groupProsecution.getDefendants().get(0);
+        final Individual individual = defendant.getIndividual();
+        final Address address = Address.address().withAddress1("1 Street").withPostcode(postcode).build();
+        final ContactDetails contactDetails = ContactDetails.contactDetails().withPrimaryEmail(email).withSecondaryEmail(email).build();
+        final Defendant updatedDefendant = Defendant.defendant().withValuesFrom(defendant)
+                .withProsecutorDefendantReference(defendantReference)
+                .withAddress(address)
+                .withEmailAddress1(email)
+                .withEmailAddress2(email)
+                .withIndividual(Individual.individual().withValuesFrom(individual)
+                        .withPerceivedBirthYear(perceivedBirthYear)
+                        .withSelfDefinedInformation(SelfDefinedInformation.selfDefinedInformation().withValuesFrom(individual.getSelfDefinedInformation())
+                                .withEthnicity(selfDefinedEthnicity)
+                                .build())
+                        .withPersonalInformation(PersonalInformation.personalInformation()
+                                .withLastName("Smith")
+                                .withObservedEthnicity(observedEthnicity)
+                                .withAddress(address)
+                                .withContactDetails(contactDetails)
+                                .build())
+                        .withParentGuardianInformation(ParentGuardianInformation.parentGuardianInformation().withValuesFrom(individual.getParentGuardianInformation())
+                                .withSelfDefinedEthnicity(selfDefinedEthnicity)
+                                .withObservedEthnicity(String.valueOf(observedEthnicity))
+                                .withPersonalInformation(PersonalInformation.personalInformation()
+                                        .withLastName("Smith")
+                                        .withAddress(address)
+                                        .withContactDetails(contactDetails)
+                                        .build())
+                                .build())
+                        .build())
+                .build();
+        return new GroupProsecutionWithReferenceData(GroupProsecution.groupProsecution().withValuesFrom(groupProsecution)
+                .withDefendants(asList(updatedDefendant))
+                .build());
     }
 
     @Test

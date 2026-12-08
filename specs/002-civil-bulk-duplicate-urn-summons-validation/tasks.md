@@ -270,13 +270,13 @@ T047  style/log audit  ∥  T048  spec status update
 - **MVP = US1** (Phases 1–3, 5–6): blocks reuse of URNs belonging to existing **cases**. It can be shipped alone if PR 1 is cut after Phase 3. That isn't recommended, because Phase 4 is small and is in the same PR.
 - **Increment = US2** (Phase 4 progression, plus Phase 7 PCF IT): blocks reuse of URNs belonging to existing **summons applications**, including rejected ones. PCF needs no extra production code.
 - **US3** is regression only.
-- **Delivery**: PR 1 (progression: Phases 2–4) → release → PR 2 (PCF: Phases 5–9) → PR 3 (PCF: Phase 10, Part C). PR 3 has no progression dependency.
+- **Delivery**: PR 1 (progression: Phases 2–4) → release → PR 2 (PCF: Phases 5–9) → PR 3 (PCF: Phase 10, Part C). PR 3 has no progression dependency. PR 4 (PCF: Phase 11, Part D, CAD-2042) reuses the Part A query and has no new progression dependency. PR 5 (PCF: Phase 12, Part E, bulk defendant rule parity, CAD-2042) is independent of all other PRs.
 
 ## Summary
 
 | Metric | Value |
 |---|---|
-| Total tasks | 64 (49 + 12 for Part C + 3 for the progression correction) |
+| Total tasks | 83 (49 + 12 for Part C + 3 for the progression correction + 12 for Part D + 7 for Part E) |
 | Setup / foundational / polish | 3 / 11 (T004–T008, T024–T029) / 5 |
 | [US1] | 18 (progression 6, PCF 12) |
 | [US2] | 9 (progression 7, PCF 2) |
@@ -348,3 +348,78 @@ T047  style/log audit  ∥  T048  spec status update
 - [ ] T063 PROG: run `CaseExistByCaseUrnListIT` against the Docker env (**done 2026-12-07**: 2/2 green; `ProsecutionCaseQueryViewTest` 60/60, `CourtApplicationCaseRepositoryTest` 3/3), commit on `team/civil-bulk`, and cut the next CIVIL-BULK snapshot; then bump PCF's progression pin (T024)
 - [X] T064 PCF: correct the comments and the command-schema description that said progression reports court-application URNs (`InitiateGroupProsecutionApi`, `GroupProsecutionWithReferenceData`, `CaseUrnAlreadyExistsValidationRule`, `ProgressionStub`, the command schema JSON), and rename the T042 IT scenario
 - [ ] T061 PCF: PR `dev/CAD-1997-master-urn-application-check` → `team/civil-bulk`. Three-layer section: command side only (handler + aggregate query + receiver post-processing); listener none; processor none (no new or changed event). List Open Items O1–O3 from the spec as known limitations
+
+---
+
+## Phase 11: PR 4, PCF: progression case lookup for single-case civil summons (Part D) [US1C]
+
+**Status**: specified 2026-12-07, **not started**.
+**Goal**: reject a single-case civil summons (`initiate-cc-prosecution`, `isCivil`, initiation code `S`) at creation when progression reports its URN as used by an existing case (spec User Story 1c).
+**Branch**: new `dev/CAD-2042-…` branch from `team/civil-bulk` (after the Part C branch `dev/CAD-2042-civil-bulk-master-urn-application-check` merges, or based on it).
+**Independent test**: IT with progression stubbed to report the URN → `CcProsecutionRejected.civilCaseErrors[urn]` with `DUPLICATED_PROSECUTION`; stubbed none → parked as today.
+**Decide first**: O4 (scope `S` only) and O5 (problem shape when both checks fire).
+
+### Contract (D4)
+
+- [ ] T070 [US1C] PCF: add optional `caseUrnExistsInCp` (boolean, description as in `contracts/prosecutioncasefile.command.initiate-prosecution-with-reference-data.md`) to `prosecutioncasefile-command/prosecutioncasefile-command-handler/src/raml/json/schema/prosecutioncasefile.command.initiate-prosecution-with-reference-data.json`; optionally add it to the sample `src/raml/json/prosecutioncasefile.command.initiate-prosecution-with-reference-data.json`
+
+### Aggregate: carry the flag (D2, D3, D5)
+
+- [ ] T071 [US1C] PCF: failing test in `prosecutioncasefile-domain/prosecutioncasefile-domain-aggregate/src/test/java/uk/gov/moj/cps/prosecutioncasefile/ProsecutionCaseFileTest.java`: civil-channel, `isCivil`, initiation code `S` `receiveCCCase` with `caseUrnExistsInCp = TRUE` and no prior stream state → `CcProsecutionRejected` with `civilCaseErrors` = one entry for the URN containing `DUPLICATED_PROSECUTION`. Confirm it fails because the flag is dropped (R19), not for a setup reason
+- [ ] T072 [US1C] PCF: failing test: same as T071 with duplicate defendants in the payload (exercises `getDeduplicatedProsecution`) → still rejected
+- [ ] T073 [US1C] PCF: failing test for `ProsecutionCaseFileHelper.setCivilFees`: the returned `ProsecutionWithReferenceData` keeps `caseUrnExistsInCp` (in the helper's existing test class, or a new `ProsecutionCaseFileHelperTest`)
+- [ ] T074 [US1C] PCF: copy `caseUrnExistsInCp` in `ProsecutionCaseFileHelper.setCivilFees`, `ProsecutionCaseFile.getDeduplicatedProsecution` and `ProsecutionCaseFile.updateInitiationCodeForNewDefendantsForSpi` (one small shared copy, e.g. a constructor or helper that keeps every wrapper field); T071–T073 green
+- [ ] T075 [US1C] PCF: failing test, then fix (D3): flag `TRUE` **and** prior `prosecutionReceived` on the stream → exactly one `DUPLICATED_PROSECUTION` for the URN, shape per O5
+- [ ] T076 [US1C] PCF: test (D5): an accepted civil summons (flag `null`) → the `DefendantsParkedForSummonsApplicationApproval` payload serialised by the framework mapper has no `caseUrnExistsInCp`
+
+### Command API (D1)
+
+- [ ] T077 [US1C] PCF: failing tests in `prosecutioncasefile-command/prosecutioncasefile-command-api/src/test/java/uk/gov/moj/cpp/prosecution/casefile/command/api/InitiateCCProsecutionApiTest.java` with a mocked `ExistingCaseUrnService`:
+  - civil, `S`, URN reported used (mixed case / surrounding spaces in the request) → sent `ProsecutionWithReferenceData.getCaseUrnExistsInCp()` is `TRUE`;
+  - civil, `S`, not reported → `null`;
+  - non-civil (SPI/CPPI/MCC), civil non-`S`, blank URN → service never called;
+  - service throws → exception propagates and `sender` is never called;
+  - the URN looked up is the **enriched** `prosecutorCaseReference`.
+- [ ] T078 [US1C] PCF: implement D1 in `InitiateCCProsecutionApi` (inject `ExistingCaseUrnService`; set the flag only to `TRUE`; no URN in logs); T077 green
+
+### Integration tests (D6)
+
+- [ ] T079 [US1C] PCF: find every IT that submits a single civil summons through `initiate-cc-prosecution` (start with `InitiateCCProsecutionIT`, `InitiateSummonsProsecutionIT`, `ValidationErrorIT`, `CpsServeMaterialIT`) and add `ProgressionStub.stubCaseExistByCaseUrnListNoneUsed()` to their setup; they must stay green with D1 in place
+- [ ] T080 [US1C] PCF: new scenarios in `prosecutioncasefile-integration-test/src/test/java/uk/gov/moj/cpp/prosecution/casefile/it/InitiateCCProsecutionIT.java`: progression stubbed to report the URN → public/private `CcProsecutionRejected` with `DUPLICATED_PROSECUTION` for the URN; stubbed none → parked for summons approval as today
+
+### Close-out
+
+- [ ] T081 PCF: `mvn clean install`; run the T079/T080 ITs against Docker, then the full suite (re-run only failed ITs; never alongside another repo's ITs)
+- [ ] T082 PCF: review loop (`code-reviewer` → `qa` → `spec-validator`; ask `spec-validator` to confirm only the one optional schema field changed, no event/subscription change, listener and processor untouched), commit with a `CAD-2042` message, push, and PR into `team/civil-bulk`. Three-layer section: command side only
+
+---
+
+## Phase 12: PR 5, PCF: defendant rule parity for civil bulk submissions (Part E) [US1D]
+
+**Status**: implemented 2026-12-08 on `dev/CAD-2042-civil-bulk-master-urn-application-check` (uncommitted). `mvn clean install` green (1528 unit tests); affected ITs green; code review PASS (test fixes applied: next-year perceived birth year, strict stubbing, import order). Full PCF IT suite green (T088). Remaining: commit/PR (T089). Follow-up raised by the review, not in scope: `DefendantPerceivedBirthYearValidationRule` throws `NumberFormatException` on a non-numeric `perceivedBirthYear` (schema has no pattern), which fails the whole command instead of rejecting it; this is pre-existing on single civil.
+**Approach**: extend existing tests instead of adding new ones wherever possible (user direction 2026-12-08).
+**Goal**: run the 12 agreed defendant rules (spec Part E table: ethnicity ×4, email ×6, perceived birth year, post code) for civil bulk `S` and `O`, as single civil cases already do (spec User Story 1d, research R20).
+**Branch**: new `dev/CAD-2042-…` branch from `team/civil-bulk`. Independent of Phases 10–11.
+**Independent test**: IT submitting a civil bulk with invalid defendant values → `GroupProsecutionRejected.defendantErrors` with the codes.
+**Decided**: O6 (both `S` and `O`), O7 (offence rules, PNC, CRO, defendant initiation code and the hearing-vs-offence-date rule excluded), 2026-12-08.
+
+### Rule wiring (E1)
+
+- [X] T083 [US1D] PCF: `CcProsecutionValidationRuleProviderTest`: rewrote the existing `shouldIncludeExtraDefendantRulesForSingleCivilCaseOnly` (it asserted bulk has **no** observed ethnicity / post code) as `shouldApplySingleCivilDefendantRulesToGroupCivilCasesExceptOffencePncCroAndInitiationCodeRules`. It checks that:
+  - bulk `S` and `O` contain each of the 12 rules exactly once and none of the excluded ones (five offence rules, `PncIdSpiValidationRule`, `CroNumberSpiValidationRule`, `DefendantInitiationCodeValidationRule`, `DateOfHearingValidationAndEnricherRule`);
+  - no rule repeats;
+  - single civil is unchanged;
+  - MCC civil holds no rule twice.
+  Red confirmed: `S group civil rules should contain SelfDefinedEthnicityValidationAndEnricherRule once ==> expected: <1> but was: <0>`
+- [X] T084 [US1D] PCF: added one `@ParameterizedTest` (`S`, `O`), `shouldRejectCivilGroupWithDefendantProblemsThatSingleCivilCasesAlsoReport`, to `GroupProsecutionCaseFileTest`; `GroupProsecutionReceiverTest` only covers Part C post-processing. Defendant 1 breaks all 12 rules → `GroupProsecutionRejected` with exactly those 14 problems; defendant 2 is valid in the same submission → no defendant error. Red confirmed: `S` gave `GroupCasesParkedForApproval`, `O` gave `GroupCasesReceived`
+- [X] T085 [US1D] PCF: `CcProsecutionValidationRuleProvider`: `GROUP_CIVIL_ONLY_DEFENDANT_RULE_SET` (12 rules) and `GROUP_CIVIL_BULK_DEFENDANT_RULE_SET` (= `GROUP_CIVIL_DEFENDANT_RULE_SET` + that set) mapped to `SUMMONS` and `OTHER`; `GROUP_CIVIL_DEFENDANT_RULE_SET` unchanged (MCC civil). T083–T084 green; aggregate module 634 tests green, no existing fixture changed
+
+### Integration tests (E5)
+
+- [X] T086 [US1D] PCF: combined, no new scenario. `command-json/prosecutioncasefile.command.initiate-civil-group-prosecution-invalid-offence-code.json` now also carries `selfDefinedInformation.ethnicity = "ZZ"`, `personalInformation.observedEthnicity = 99` and `contactDetails.primaryEmail = "not-an-email"`. Its two scenarios in `InitiateGroupProsecutionIT` (bulk `O` and `S`) were renamed to `…OrDefendantDetailsAreInvalid…`; they assert `OFFENCE_CODE_NOT_SUPPORTED`, `DEFENDANT_SELF_DEFINED_ETHNICITY_INVALID`, `DEFENDANT_OBSERVED_ETHNICITY_INVALID` and `DEFENDANT_PRIMARY_EMAIL_ADDRESS_INVALID` through one shared assertion helper. Post codes are not in the IT: the command schema (`ukGovPostCode`) rejects a bad one before the rule runs
+- [X] T087 [US1D] PCF: ran against Docker on 2026-12-08: `InitiateGroupProsecutionIT` 23/23 and `ValidationErrorIT` (holds the MCC civil `mcc_civil_all_defendant_level_errors_problem.json` check) 46/46, all green
+
+### Close-out
+
+- [X] T088 PCF: `mvn clean install` green (1528 unit tests); `InitiateGroupProsecutionIT` 23/23 and `ValidationErrorIT` 46/46; **full PCF IT suite 2026-12-08: 246 tests across 20 IT classes, 0 failures, 0 errors, 2 skipped** (fresh containers, PCF only)
+- [ ] T089 PCF: review loop (`code-reviewer` → `qa` → `spec-validator`; confirm no contract artefact changed, listener and processor untouched), commit with a `CAD-2042` message, push, and PR into `team/civil-bulk`. Three-layer section: command side only

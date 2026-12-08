@@ -179,3 +179,79 @@ Each item gives the decision, the rationale, and the alternatives considered.
 - **Changes**: `ProsecutionCaseQuery.caseExistsByCaseUrnList` queries `searchCaseRepository.findReferencesIn` only; `CourtApplicationCaseRepository.findCaseReferencesIn` and its repository tests removed; view tests now assert the court-application repository is never touched by this query; the two court-application ITs in `CaseExistByCaseUrnListIT` removed; RAML and response-schema descriptions say "existing prosecution case".
 - **Liquibase**: `add-index-court-application-case-upper-case-reference.xml` and its include in `view-store-db-changelog.xml` were **deleted** (user decision): the changeset never ran in production, so no drop changeset is needed. A dev or local database that ran a CIVIL-BULK snapshot (17.0.318 onwards) may keep an unused `idx_court_application_case_upper_case_reference` (and a `databasechangelog` row); both are harmless.
 - **No coverage lost**: non-summons applications in `court_application_case` (breach and similar) are linked to cases that already exist, so `search_prosecution_case` already reports those URNs.
+
+## R18. What a single-case civil summons is checked against today (2026-12-07, Part D)
+
+**Route**: staging-civil `ProsecutionEventProcessor.initiatePCFCommand` sends a one-case submission as `prosecutioncasefile.command.initiate-cc-prosecution` (`initiateCCProsecutionCommand`, `isCivil = true`, `isGroupMaster/Member = false`), not as a group. The case id comes from `SystemIdMapperService.getCppCaseIdMapFor`, which reuses a URN→caseId mapping added by staging-civil (`SOURCE_TYPE`) or found by `getCppCaseIdFor`'s SPI fallback (`SPI_SOURCE_TYPE`), and otherwise creates a random id.
+
+**PCF**: `InitiateCCProsecutionApi` makes **no** progression call (`ExistingCaseUrnService` is used only by `InitiateGroupProsecutionApi`). `ProsecutionCaseFile.receiveCCCase` rejects with `DUPLICATED_PROSECUTION` only when `(messageFromCppiOrMccOrCivil && prosecutionReceived) || summonsApplicationAlreadyExistsForUrn()`, i.e. state on **its own stream**. `CaseUrnAlreadyExistsValidationRule` is in `getCaseValidationRulesForCivil("S")`, but `caseUrnExistsInCp` is `null` on this path.
+
+| URN already used by… | Rejected today? |
+|---|---|
+| a civil case already received for this URN | yes (same case id, `prosecutionReceived`) |
+| a pending or SR-rejected single summons | yes (`applicationIdToDefendantIdsMap` / `isSummonsCaseRejected`) |
+| a civil bulk summons application's master | yes (Part C, `groupId`) |
+| an SPI case | usually (staging-civil reuses the SPI case id) |
+| a case from another channel or created in CP without a civil/SPI mapping | **no** (fresh stream) |
+| a court application in progression | **no** |
+| a member row of a civil bulk summons application | **no** (O1) |
+
+Part D closes the "other channel" row by running the Part A lookup. The last two rows stay open.
+
+## R19. The flag would be dropped inside the aggregate (2026-12-07, Part D)
+
+`receiveCCCase` does not validate the `ProsecutionWithReferenceData` it was given. It validates a rebuilt one:
+
+1. `ProsecutionCaseFileHelper.setCivilFees(...)`: for `isCivil`, returns `new ProsecutionWithReferenceData(updatedProsecution, referenceDataVO, externalId)`. **Always runs for civil.**
+2. `ProsecutionCaseFile.getDeduplicatedProsecution(...)`: same 3-arg rebuild when duplicate defendants are found.
+3. `ProsecutionCaseFile.updateInitiationCodeForNewDefendantsForSpi(...)`: same rebuild, run whenever `!firstMessageFromSpi`, which is **always** true for the civil channel.
+
+None copies `caseUrnExistsInCp`, so a flag set by the command API would never reach `CaseUrnAlreadyExistsValidationRule`. (The group path is unaffected: `GroupProsecutionCaseFile.convertToProsecutionWithReferenceData` sets the flag on the object `GroupProsecutionReceiver` validates directly.) Part D must copy the flag in all three places (D2), and the first aggregate test should fail for exactly this reason.
+
+**Event payloads**: `ProsecutionWithReferenceData` is embedded in `CcCaseReceived`, `CcCaseReceivedWithWarnings` and `DefendantsParkedForSummonsApplicationApproval`. Because the flag is only ever `TRUE` when the rule rejects, accepted events never carry it (the R7 invariant). `CcProsecutionRejected` embeds only `prosecution`, not the wrapper.
+
+**ITs**: the group ITs install `ProgressionStub.stubCaseExistByCaseUrnListNoneUsed()` per test (`InitiateGroupProsecutionIT` `@BeforeEach`); it is not a global WireMock mapping. Single-civil-summons ITs (`InitiateCCProsecutionIT`, `InitiateSummonsProsecutionIT`, `ValidationErrorIT`, `CpsServeMaterialIT` reference the CC helper and civil payloads) will need it once D1 lands.
+
+## R20. Self-defined ethnicity rules are not run for civil bulk summons (2026-12-08, Part E)
+
+Both problem codes come only from `SelfDefinedEthnicityValidationAndEnricherRule` (`DEFENDANT_SELF_DEFINED_ETHNICITY_INVALID`, key `individual_selfDefinedInformation_ethnicity`) and `ParentGuardianSelfDefinedEthnicityValidationAndEnricherRule` (`DEFENDANT_PARENT_GUARDIAN_SELF_DEFINED_ETHNICITY_INVALID`, key `individual_parentGuardianInformation_selfDefinedEthnicity`). In `CcProsecutionValidationRuleProvider` they are registered in `COMMON_DEFENDANT_RULE_SET`, `SJP_DEFENDANT_RULE_SET` and `SPI_DEFENDANT_RULE_SET_FOR_INITIATION_CODE`.
+
+- **Single civil summons**: `ProsecutionCaseFile` calls `validateDefendantErrors(..., isCivil, Boolean.FALSE)`. With the CIVIL channel that selects `defendantValidationMapForSingleCivilCases`, whose `S` and `O` entries both include `COMMON_DEFENDANT_RULE_SET`, so **both rules run**.
+- **Civil bulk**: `GroupProsecutionReceiver.validateDefendants` calls `validateDefendantErrors(..., isCivil, Boolean.TRUE)`. That selects `defendantValidationMapForGroupCivilCases`, which maps both `SUMMONS` and `OTHER` to `GROUP_CIVIL_DEFENDANT_RULE_SET`. That set has neither rule (nor `COMMON_DEFENDANT_RULE_SET`), so **neither runs**.
+- **What happens to a bad code today**: `GroupProsecutionHandler` still injects all `DefendantRefDataEnricher`s, including `SelfDefineEthnictyRefDataEnricher`. That enricher keeps only the reference entries matching the submitted codes. An unknown code matches nothing, and the processor converters look the code up in `ReferenceDataVO`, so progression receives the defendant with **no** self-defined ethnicity. The input is silently lost.
+- **Effect of adding the rules**: any defendant problem on the group path rejects the whole submission (`GroupProsecutionReceiver.evaluate` → `GroupProsecutionRejected.defendantErrors`). For bulk `O` that also applies (defendant problems reject before `GroupCasesReceived` is built), so adding the rules to the shared set would change `O` too (spec O6).
+- **IT data**: every bulk command payload under `prosecutioncasefile-integration-test/src/test/resources/command-json/*group*` uses `selfDefinedEthnicity: "W1"`, which is present in `stub-data/referencedata.ethnicity.json` (`W1`, `W2`, `A1`). Existing bulk ITs should stay green.
+- **Case sensitivity**: the defendant rule compares codes case-sensitively (`equals`), while the parent/guardian rule and its enricher branch use `equalsIgnoreCase`. This is unchanged by Part E and matches the single path.
+
+**Bulk vs single civil defendant rules (for O7, 2026-12-08).** Single civil `S` = `SINGLE_CIVIL_CASE_ONLY_RULE_SET_FOR_SUMMONS` + `COMMON_DEFENDANT_RULE_SET` + `SPI_DEFENDANT_RULE_SET`; single `O` = the same with `SINGLE_CIVIL_CASE_ONLY_RULE_SET_FOR_OTHER`. Bulk `S` and `O` = `GROUP_CIVIL_DEFENDANT_RULE_SET`. Case-level rules are identical (`getCaseValidationRulesForCivil` on both paths). Rules run for single civil but not for bulk:
+
+| Area | Rule | Problem code(s) |
+|---|---|---|
+| Ethnicity | `SelfDefinedEthnicityValidationAndEnricherRule` (**Part E**) | `DEFENDANT_SELF_DEFINED_ETHNICITY_INVALID` |
+| | `ParentGuardianSelfDefinedEthnicityValidationAndEnricherRule` (**Part E**) | `DEFENDANT_PARENT_GUARDIAN_SELF_DEFINED_ETHNICITY_INVALID` |
+| | `ObservedEthnicityValidationAndEnricherRule` | `DEFENDANT_OBSERVED_ETHNICITY_INVALID` |
+| | `ParentGuardianObservedEthnicityValidationAndEnricherRule` | `DEFENDANT_PARENT_GUARDIAN_OBSERVED_ETHNICITY_INVALID` |
+| Email | `IndividualDefendantPrimaryEmailAddressValidationRule`, `CorporateDefendantPrimaryEmailAddressValidationRule` | `DEFENDANT_PRIMARY_EMAIL_ADDRESS_INVALID` |
+| | `IndividualDefendantSecondaryEmailAddressValidationRule`, `CorporateDefendantSecondaryEmailAddressValidationRule` | `DEFENDANT_SECONDARY_EMAIL_ADDRESS_INVALID` |
+| | `ParentGuardianPrimaryEmailAddressValidationRule` | `DEFENDANT_PARENT_GUARDIAN_PRIMARY_EMAIL_ADDRESS_INVALID` |
+| | `ParentGuardianSecondaryEmailAddressValidationRule` | `DEFENDANT_PARENT_GUARDIAN_SECONDARY_EMAIL_ADDRESS_INVALID` |
+| Defendant | `DefendantPerceivedBirthYearValidationRule` | `DEFENDANT_PERCEIVED_BIRTH_YEAR_IN_FUTURE` |
+| | `PostCodeValidationRule` | `INVALID_DEFENDANT_INDIVIDUAL_POST_CODE`, `INVALID_DEFENDANT_POST_CODE`, `INVALID_GUARDIAN_POST_CODE` |
+| | `PncIdSpiValidationRule` | `INVALID_PNC_ID` |
+| | `CroNumberSpiValidationRule` | `INVALID_CRO_NUMBER` |
+| | `DefendantInitiationCodeValidationRule` | `DEFENDANT_INITIATION_CODE_INVALID` |
+| Hearing | `DateOfHearingValidationAndEnricherRule` | `DATE_OF_HEARING_EARLIER_THAN_OFFENCE_COMMITTED_DATE` |
+| | single `O` only: `DateOfHearingMoreThan31DaysInPastValidationAndEnricherRule` | `DATE_OF_HEARING_MORE_THAN_31DAYS_IN_PAST` (bulk `O` uses `DateOfHearingPastDateValidationAndEnricherRule`, `DATE_OF_HEARING_IN_THE_PAST`, which is stricter) |
+| Offence | `OffenceAlcoholLevelValidationAndEnricherRule` | `ALCOHOL_DRUG_LEVEL_METHOD_INVALID` |
+| | `OffenceDrugLevelMethodValidationAndEnricherRule` | `ALCOHOL_DRUG_LEVEL_METHOD_MISSING` |
+| | `OffenceDrugLevelAmountValidationAndEnricherRule` | `ALCOHOL_DRUG_LEVEL_AMOUNT_MISSING` |
+| | `OffenceBackDutyValidationRuleAndEnricherRule` | `BACK_DUTY_AMOUNT_MISSING`, `BACK_DUTY_DATE_RANGE_INVALID` |
+| | `OffenceGenericValidationAndEnricherRule` | `OFFENCE_CODE_IS_GENERIC` |
+
+No rule runs for bulk but not for single civil `S`. (Bulk `O` has `DateOfHearingPastDateValidationAndEnricherRule` where single `O` has the 31-day variant.) Several of these are also enrichers, so dropping them on the bulk path can lose enriched reference data, not just the error: observed ethnicity, alcohol/drug level and back duty.
+
+**MCC civil overlap (2026-12-08)**: `defendantValidationMapMCCCivil` = `GROUP_CIVIL_DEFENDANT_RULE_SET` + `COMMON_DEFENDANT_RULE_SET` + …, and `ValidationRuleExecutor.validate` simply concatenates every rule's problems, without de-duplicating. Adding the ethnicity rules to `GROUP_CIVIL_DEFENDANT_RULE_SET` would therefore report each ethnicity problem twice for MCC civil. The IT expectation `expected/mcc_civil_all_defendant_level_errors_problem.json` has exactly one of each. Part E therefore uses a separate bulk-only list (E1).
+
+**Decision (O7, 2026-12-08, revised the same day)**: apply the ethnicity (4), email (6), perceived birth year and post code rules to civil bulk `S` and `O` (12 rules, spec Part E). Exclude all offence rules, plus PNC, CRO, defendant initiation code and `DateOfHearingValidationAndEnricherRule`. The user excluded that last rule because civil offences don't carry `offenceCommittedDate` (it is optional in `pcf-offence.json`). The bulk `O` hearing-date difference is left as is. The existing bulk IT payloads pass all 12 rules: emails and post codes are well formed, observed `1` and self-defined `W1` are in the stubs, and there is no `perceivedBirthYear`.
+
+**Side note (not in scope)**: `DateOfHearingValidationAndEnricherRule` calls `dateOfHearing.isBefore(offence.getOffenceCommittedDate())` without a null check, and `LocalDate.isBefore(null)` throws `NullPointerException`. The rule is in `COMMON_DEFENDANT_RULE_SET`, which **single** civil cases run. If a single civil offence really arrives without `offenceCommittedDate`, that command would fail rather than be validated. Worth confirming separately; the civil IT payloads all set it, so the ITs would not show it.

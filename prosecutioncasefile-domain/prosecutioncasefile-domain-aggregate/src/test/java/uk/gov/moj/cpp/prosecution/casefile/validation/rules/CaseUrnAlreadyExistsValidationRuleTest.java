@@ -43,6 +43,13 @@ class CaseUrnAlreadyExistsValidationRuleTest {
     }
 
     @Test
+    void duplicatedProsecution_should_buildTheSameProblemTheRuleRaises() {
+        final Problem raisedByRule = rule.validate(prosecutionWithFlag(Boolean.TRUE), referenceDataQueryService).problems().get(0);
+
+        assertThat(CaseUrnAlreadyExistsValidationRule.duplicatedProsecution(CASE_REFERENCE), is(raisedByRule));
+    }
+
+    @Test
     void validate_whenFlagIsNull_should_beValid() {
         assertThat(rule.validate(prosecutionWithFlag(null), referenceDataQueryService).isValid(), is(true));
     }

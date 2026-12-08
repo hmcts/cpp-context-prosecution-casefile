@@ -1,5 +1,7 @@
 package uk.gov.moj.cpp.prosecution.casefile.validation.provider;
 
+import static java.util.Arrays.asList;
+import static java.util.Collections.frequency;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -16,28 +18,41 @@ import uk.gov.moj.cpp.prosecution.casefile.validation.rules.CaseUrnAlreadyExists
 import uk.gov.moj.cpp.prosecution.casefile.validation.rules.ProsecutorReferenceDataValidationRule;
 import uk.gov.moj.cpp.prosecution.casefile.validation.rules.SummonsCodeValidationRule;
 import uk.gov.moj.cpp.prosecution.casefile.validation.rules.ValidationRule;
+import uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.CorporateDefendantPrimaryEmailAddressValidationRule;
+import uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.CorporateDefendantSecondaryEmailAddressValidationRule;
 import uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.CroNumberSpiValidationRule;
-import uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.DateOfHearingPastDateValidationAndEnricherRule;
-import uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.DateOfHearingPastDateValidationAndEnricherRule;
+import uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.CroNumberValidationRule;
 import uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.DateOfHearingMoreThan31DaysInPastValidationAndEnricherRule;
 import uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.DateOfHearingPastDateValidationAndEnricherRule;
-import uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.CroNumberValidationRule;
+import uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.DateOfHearingValidationAndEnricherRule;
 import uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.DefendantInitiationCodeValidationRule;
+import uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.DefendantPerceivedBirthYearValidationRule;
+import uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.IndividualDefendantPrimaryEmailAddressValidationRule;
+import uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.IndividualDefendantSecondaryEmailAddressValidationRule;
 import uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.ObservedEthnicityValidationAndEnricherRule;
+import uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.ParentGuardianObservedEthnicityValidationAndEnricherRule;
+import uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.ParentGuardianPrimaryEmailAddressValidationRule;
+import uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.ParentGuardianSecondaryEmailAddressValidationRule;
+import uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.ParentGuardianSelfDefinedEthnicityValidationAndEnricherRule;
 import uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.PncIdSpiValidationRule;
 import uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.PncIdValidationRule;
 import uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.PostCodeValidationRule;
+import uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.SelfDefinedEthnicityValidationAndEnricherRule;
 import uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.offence.ChargeDateValidationRule;
+import uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.offence.OffenceAlcoholLevelValidationAndEnricherRule;
+import uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.offence.OffenceBackDutyValidationRuleAndEnricherRule;
+import uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.offence.OffenceDrugLevelAmountValidationAndEnricherRule;
+import uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.offence.OffenceDrugLevelMethodValidationAndEnricherRule;
 import uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.offence.OffenceGenericValidationAndEnricherRule;
 import uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.offence.StatementOfFactsValidationRule;
 import uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.offence.StatementOfFactsWelshValidationRule;
-import uk.gov.moj.cpp.prosecution.casefile.validation.rules.prosecutor.ProsecutorAOCPValidationRule;
-import uk.gov.moj.cpp.prosecution.casefile.validation.rules.prosecutor.ProsecutorSJPValidationRule;
 import uk.gov.moj.cpp.prosecution.casefile.validation.rules.groupcases.CaseCountValidationRule;
 import uk.gov.moj.cpp.prosecution.casefile.validation.rules.groupcases.HearingDateValidationRule;
 import uk.gov.moj.cpp.prosecution.casefile.validation.rules.groupcases.OneDefendantPerProsecutionCaseValidationRule;
 import uk.gov.moj.cpp.prosecution.casefile.validation.rules.groupcases.OneOffencePerDefendantValidationRule;
 import uk.gov.moj.cpp.prosecution.casefile.validation.rules.groupcases.SameOffenceCodeValidationRule;
+import uk.gov.moj.cpp.prosecution.casefile.validation.rules.prosecutor.ProsecutorAOCPValidationRule;
+import uk.gov.moj.cpp.prosecution.casefile.validation.rules.prosecutor.ProsecutorSJPValidationRule;
 
 import java.util.List;
 import java.util.function.Function;
@@ -53,6 +68,31 @@ public class CcProsecutionValidationRuleProviderTest {
     private static final String INITIATION_CODE_FOR_SUMMONS = "S";
     private static final String INITIATION_CODE_FOR_SJP = "J";
     private static final String INITIATION_CODE_FOR_OTHER = "O";
+
+    private static final List<Class<?>> GROUP_CIVIL_RULES_SHARED_WITH_SINGLE_CIVIL = asList(
+            SelfDefinedEthnicityValidationAndEnricherRule.class,
+            ParentGuardianSelfDefinedEthnicityValidationAndEnricherRule.class,
+            ObservedEthnicityValidationAndEnricherRule.class,
+            ParentGuardianObservedEthnicityValidationAndEnricherRule.class,
+            IndividualDefendantPrimaryEmailAddressValidationRule.class,
+            IndividualDefendantSecondaryEmailAddressValidationRule.class,
+            CorporateDefendantPrimaryEmailAddressValidationRule.class,
+            CorporateDefendantSecondaryEmailAddressValidationRule.class,
+            ParentGuardianPrimaryEmailAddressValidationRule.class,
+            ParentGuardianSecondaryEmailAddressValidationRule.class,
+            DefendantPerceivedBirthYearValidationRule.class,
+            PostCodeValidationRule.class);
+
+    private static final List<Class<?>> RULES_NOT_APPLIED_TO_GROUP_CIVIL = asList(
+            OffenceAlcoholLevelValidationAndEnricherRule.class,
+            OffenceDrugLevelMethodValidationAndEnricherRule.class,
+            OffenceDrugLevelAmountValidationAndEnricherRule.class,
+            OffenceBackDutyValidationRuleAndEnricherRule.class,
+            OffenceGenericValidationAndEnricherRule.class,
+            PncIdSpiValidationRule.class,
+            CroNumberSpiValidationRule.class,
+            DefendantInitiationCodeValidationRule.class,
+            DateOfHearingValidationAndEnricherRule.class);
 
     @Test
     public void shouldValidateDefendantValidateSpiRules() {
@@ -183,25 +223,39 @@ public class CcProsecutionValidationRuleProviderTest {
     }
 
     @Test
-    public void shouldIncludeExtraDefendantRulesForSingleCivilCaseOnly() {
+    public void shouldApplySingleCivilDefendantRulesToGroupCivilCasesExceptOffencePncCroAndInitiationCodeRules() {
 
         final List<ValidationRule<DefendantWithReferenceData, ReferenceDataQueryService>> singleCaseRules = CcProsecutionValidationRuleProvider
                 .getDefendantValidationRules(INITIATION_CODE_FOR_OTHER, Channel.CIVIL, Boolean.TRUE, Boolean.FALSE);
-        final List<ValidationRule<DefendantWithReferenceData, ReferenceDataQueryService>> groupCaseRules = CcProsecutionValidationRuleProvider
-                .getDefendantValidationRules(INITIATION_CODE_FOR_OTHER, Channel.CIVIL, Boolean.TRUE, Boolean.TRUE);
 
-        assertFalse(singleCaseRules.stream().map((Function<ValidationRule<DefendantWithReferenceData, ReferenceDataQueryService>, ? extends Class<? extends ValidationRule>>) ValidationRule<DefendantWithReferenceData, ReferenceDataQueryService>::getClass).anyMatch(s -> s.equals(ChargeDateValidationRule.class)));
-        assertTrue(singleCaseRules.stream().map((Function<ValidationRule<DefendantWithReferenceData, ReferenceDataQueryService>, ? extends Class<? extends ValidationRule>>) ValidationRule<DefendantWithReferenceData, ReferenceDataQueryService>::getClass).anyMatch(s -> s.equals(ObservedEthnicityValidationAndEnricherRule.class)));
-        assertTrue(singleCaseRules.stream().map((Function<ValidationRule<DefendantWithReferenceData, ReferenceDataQueryService>, ? extends Class<? extends ValidationRule>>) ValidationRule<DefendantWithReferenceData, ReferenceDataQueryService>::getClass).anyMatch(s -> s.equals(DefendantInitiationCodeValidationRule.class)));
-        assertTrue(singleCaseRules.stream().map((Function<ValidationRule<DefendantWithReferenceData, ReferenceDataQueryService>, ? extends Class<? extends ValidationRule>>) ValidationRule<DefendantWithReferenceData, ReferenceDataQueryService>::getClass).anyMatch(s -> s.equals(PostCodeValidationRule.class)));
+        assertFalse(ruleClassesOf(singleCaseRules).contains(ChargeDateValidationRule.class));
+        assertTrue(ruleClassesOf(singleCaseRules).containsAll(asList(ObservedEthnicityValidationAndEnricherRule.class, DefendantInitiationCodeValidationRule.class, PostCodeValidationRule.class)));
+        assertFalse(ruleClassesOf(singleCaseRules).contains(DateOfHearingPastDateValidationAndEnricherRule.class));
 
-        assertFalse(groupCaseRules.stream().map((Function<ValidationRule<DefendantWithReferenceData, ReferenceDataQueryService>, ? extends Class<? extends ValidationRule>>) ValidationRule<DefendantWithReferenceData, ReferenceDataQueryService>::getClass).anyMatch(s -> s.equals(ChargeDateValidationRule.class)));
-        assertFalse(groupCaseRules.stream().map((Function<ValidationRule<DefendantWithReferenceData, ReferenceDataQueryService>, ? extends Class<? extends ValidationRule>>) ValidationRule<DefendantWithReferenceData, ReferenceDataQueryService>::getClass).anyMatch(s -> s.equals(ObservedEthnicityValidationAndEnricherRule.class)));
-        assertFalse(groupCaseRules.stream().map((Function<ValidationRule<DefendantWithReferenceData, ReferenceDataQueryService>, ? extends Class<? extends ValidationRule>>) ValidationRule<DefendantWithReferenceData, ReferenceDataQueryService>::getClass).anyMatch(s -> s.equals(DefendantInitiationCodeValidationRule.class)));
-        assertFalse(groupCaseRules.stream().map((Function<ValidationRule<DefendantWithReferenceData, ReferenceDataQueryService>, ? extends Class<? extends ValidationRule>>) ValidationRule<DefendantWithReferenceData, ReferenceDataQueryService>::getClass).anyMatch(s -> s.equals(PostCodeValidationRule.class)));
+        for (final String initiationCode : asList(INITIATION_CODE_FOR_SUMMONS, INITIATION_CODE_FOR_OTHER)) {
+            final List<Class<?>> groupCaseRuleClasses = ruleClassesOf(CcProsecutionValidationRuleProvider
+                    .getDefendantValidationRules(initiationCode, Channel.CIVIL, Boolean.TRUE, Boolean.TRUE));
 
-        assertTrue(groupCaseRules.stream().map((Function<ValidationRule<DefendantWithReferenceData, ReferenceDataQueryService>, ? extends Class<? extends ValidationRule>>) ValidationRule<DefendantWithReferenceData, ReferenceDataQueryService>::getClass).anyMatch(s -> s.equals(DateOfHearingPastDateValidationAndEnricherRule.class)));
-        assertFalse(singleCaseRules.stream().map((Function<ValidationRule<DefendantWithReferenceData, ReferenceDataQueryService>, ? extends Class<? extends ValidationRule>>) ValidationRule<DefendantWithReferenceData, ReferenceDataQueryService>::getClass).anyMatch(s -> s.equals(DateOfHearingPastDateValidationAndEnricherRule.class)));
+            GROUP_CIVIL_RULES_SHARED_WITH_SINGLE_CIVIL.forEach(ruleClass ->
+                    assertEquals(1, frequency(groupCaseRuleClasses, ruleClass), initiationCode + " group civil rules should contain " + ruleClass.getSimpleName() + " once"));
+            RULES_NOT_APPLIED_TO_GROUP_CIVIL.forEach(ruleClass ->
+                    assertFalse(groupCaseRuleClasses.contains(ruleClass), initiationCode + " group civil rules should not contain " + ruleClass.getSimpleName()));
+            assertFalse(groupCaseRuleClasses.contains(ChargeDateValidationRule.class));
+            assertTrue(groupCaseRuleClasses.contains(DateOfHearingPastDateValidationAndEnricherRule.class));
+            assertEquals(groupCaseRuleClasses.size(), groupCaseRuleClasses.stream().distinct().count(), initiationCode + " group civil rules should not repeat a rule");
+        }
+
+        // MCC civil shares the base group civil rule set; the group-only additions must not reach it a second time
+        final List<Class<?>> mccCivilRuleClasses = ruleClassesOf(CcProsecutionValidationRuleProvider
+                .getDefendantValidationRules(INITIATION_CODE_FOR_SUMMONS, Channel.MCC, Boolean.TRUE, Boolean.FALSE));
+        GROUP_CIVIL_RULES_SHARED_WITH_SINGLE_CIVIL.forEach(ruleClass ->
+                assertTrue(frequency(mccCivilRuleClasses, ruleClass) <= 1, "MCC civil rules should not contain " + ruleClass.getSimpleName() + " twice"));
+        assertEquals(1, frequency(mccCivilRuleClasses, SelfDefinedEthnicityValidationAndEnricherRule.class));
+        assertFalse(mccCivilRuleClasses.contains(PostCodeValidationRule.class));
+    }
+
+    private static List<Class<?>> ruleClassesOf(final List<ValidationRule<DefendantWithReferenceData, ReferenceDataQueryService>> rules) {
+        return rules.stream().<Class<?>>map(Object::getClass).toList();
     }
 
     @Test

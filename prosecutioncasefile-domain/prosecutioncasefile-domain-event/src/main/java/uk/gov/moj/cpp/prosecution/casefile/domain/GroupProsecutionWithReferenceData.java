@@ -33,7 +33,7 @@ public class GroupProsecutionWithReferenceData implements Serializable {
 
     /**
      * TRUE when progression reports this case's prosecutorCaseReference as already used in Common Platform
-     * (existing case or court application); otherwise null. Never set to FALSE, so accepted cases keep the
+     * by an existing case; otherwise null. Never set to FALSE, so accepted cases keep the
      * persisted group-cases-* event payloads unchanged.
      */
     public Boolean getCaseUrnExistsInCp() {

@@ -7,13 +7,14 @@ import static uk.gov.moj.cpp.prosecution.casefile.validation.rules.ValidationRes
 import static uk.gov.moj.cpp.prosecution.casefile.validation.rules.ValidationResult.newValidationResult;
 
 import uk.gov.moj.cpp.prosecution.casefile.domain.ProsecutionWithReferenceData;
+import uk.gov.moj.cpp.prosecution.casefile.json.schemas.Problem;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.ProblemValue;
 import uk.gov.moj.cpp.prosecution.casefile.service.ReferenceDataQueryService;
 
 /**
- * Rejects a civil summons case whose URN is already used in Common Platform, by an existing case or an existing
- * court application (CAD-1997). The command API sets {@code caseUrnExistsInCp} from progression's
- * {@code progression.query.case-exist-by-caseurn-list}; this rule only reads it, so no remote call happens here.
+ * Rejects a civil summons case whose URN is already used in Common Platform by an existing case (CAD-1997).
+ * The command API sets {@code caseUrnExistsInCp} from progression's {@code progression.query.case-exist-by-caseurn-list};
+ * this rule only reads it, so no remote call happens here.
  */
 public class CaseUrnAlreadyExistsValidationRule implements ValidationRule<ProsecutionWithReferenceData, ReferenceDataQueryService> {
 
@@ -26,6 +27,14 @@ public class CaseUrnAlreadyExistsValidationRule implements ValidationRule<Prosec
         }
 
         final String caseUrn = prosecutionWithReferenceData.getProsecution().getCaseDetails().getProsecutorCaseReference();
-        return newValidationResult(singletonList(newProblem(DUPLICATED_PROSECUTION, new ProblemValue(caseUrn, PROSECUTOR_CASE_REFERENCE, caseUrn))));
+        return newValidationResult(singletonList(duplicatedProsecution(caseUrn)));
+    }
+
+    /**
+     * The case-level problem for a URN that is already used. Shared with the group master-URN check
+     * ({@code GroupProsecutionReceiver.rejectForMasterUrnInUse}) so both paths raise an identical problem.
+     */
+    public static Problem duplicatedProsecution(final String caseUrn) {
+        return newProblem(DUPLICATED_PROSECUTION, new ProblemValue(caseUrn, PROSECUTOR_CASE_REFERENCE, caseUrn));
     }
 }

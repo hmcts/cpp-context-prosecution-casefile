@@ -112,7 +112,7 @@ public class InitiateGroupProsecutionApi {
 
     /**
      * CAD-1997: marks each summons case (decided per case, by its own initiation code, matching where the case-level
-     * rule runs) whose URN progression reports as already used in Common Platform (existing case or court application),
+     * rule runs) whose URN progression reports as already used in Common Platform by an existing case,
      * so CaseUrnAlreadyExistsValidationRule rejects it at creation. Only ever sets TRUE. No summons case means no call.
      * A progression failure propagates (fail-closed) and nothing is sent.
      */

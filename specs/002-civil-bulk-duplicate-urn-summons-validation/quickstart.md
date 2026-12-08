@@ -15,7 +15,7 @@ Progression merges and releases **first**.
 cd ~/work/github-codebase/cpp-context-progression
 git checkout team/civil-bulk && git pull && git checkout -b dev/CAD-1997-case-exist-by-caseurn-list
 mvn -pl progression-query/progression-query-view -am test -Dtest=ProsecutionCaseQueryTest
-mvn -pl progression-viewstore/progression-viewstore-persistence -am test -Dtest='SearchProsecutionCaseRepositoryTest,CourtApplicationCaseRepositoryTest'
+mvn -pl progression-viewstore/progression-viewstore-persistence -am test -Dtest='SearchProsecutionCaseRepositoryTest'
 mvn clean install
 ```
 
@@ -44,6 +44,24 @@ mvn clean install
 
 ./runIntegrationTests.sh            # full
 mvn -pl prosecutioncasefile-integration-test test -Dit.test=InitiateGroupProsecutionIT
+```
+
+## 2b. PCF Part D (single-case civil summons, CAD-2042, not started)
+
+```bash
+git checkout team/civil-bulk && git pull && git checkout -b dev/CAD-2042-<name>   # see tasks Phase 11
+mvn -pl prosecutioncasefile-domain/prosecutioncasefile-domain-aggregate -am test -Dtest='ProsecutionCaseFileTest'
+mvn -pl prosecutioncasefile-command/prosecutioncasefile-command-api -am test -Dtest='InitiateCCProsecutionApiTest'
+mvn -pl prosecutioncasefile-integration-test test -Dit.test=InitiateCCProsecutionIT
+```
+
+## 2c. PCF Part E (defendant rule parity for civil bulk, CAD-2042, not started)
+
+```bash
+git checkout team/civil-bulk && git pull && git checkout -b dev/CAD-2042-<name>   # see tasks Phase 12
+mvn -pl prosecutioncasefile-domain/prosecutioncasefile-domain-aggregate -am test -Dtest='CcProsecutionValidationRuleProviderTest,GroupProsecutionReceiverTest'
+mvn -pl prosecutioncasefile-integration-test test -Dit.test=InitiateGroupProsecutionIT
+# plus the MCC civil IT that asserts mcc_civil_all_defendant_level_errors_problem.json (must stay green)
 ```
 
 ## 3. Review loop (`.claude/rules/workflow.md`)

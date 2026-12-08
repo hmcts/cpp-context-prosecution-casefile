@@ -26,11 +26,16 @@
                 "postcode": "SW11 1JU"
               },
               "firstName": "John",
-              "lastName": "Smith"
+              "lastName": "Smith",
+              "observedEthnicity": 99,
+              "contactDetails": {
+                "primaryEmail": "not-an-email"
+              }
             },
             "selfDefinedInformation": {
               "dateOfBirth": "1970-11-11",
-              "gender": "MALE"
+              "gender": "MALE",
+              "ethnicity": "ZZ"
             }
           },
           "offences": [

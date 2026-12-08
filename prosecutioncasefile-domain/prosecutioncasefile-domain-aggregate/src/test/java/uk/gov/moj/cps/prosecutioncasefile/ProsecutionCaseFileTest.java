@@ -26,6 +26,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.greaterThan;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.core.IsInstanceOf.instanceOf;
 import static org.mockito.ArgumentMatchers.any;
@@ -1568,6 +1569,57 @@ public class ProsecutionCaseFileTest {
         assertThat(caseValidationFailed.get().getExternalId(), is(EXTERNAL_ID_2));
         assertThat(caseValidationFailed.get().getProblems(), hasSize(1));
         assertThat(caseValidationFailed.get().getProblems().get(0).getCode(), is(ProblemCode.DUPLICATED_PROSECUTION.name()));
+    }
+
+    @Test
+    public void isUrnUsedBySummonsApplication_freshAggregate_should_beFalse() {
+        assertThat(prosecutionCaseFile.isUrnUsedBySummonsApplication(), is(false));
+    }
+
+    @Test
+    public void isUrnUsedBySummonsApplication_afterGroupIdRecorded_should_beTrue() {
+        prosecutionCaseFile.apply(GroupIdRecordedForSummonsApplication.groupIdRecordedForSummonsApplication()
+                .withCaseId(CASE_ID).withGroupId(randomUUID()).build());
+
+        assertThat(prosecutionCaseFile.isUrnUsedBySummonsApplication(), is(true));
+    }
+
+    @Test
+    public void isUrnUsedBySummonsApplication_afterSingleSummonsParked_should_beTrue() {
+        final ProsecutionWithReferenceData parked = getProsecutionWithReferenceData(
+                of(buildDefendant(FORENAME, SURNAME, BIRTH_DATE, DEFENDANT_ID, PROSECUTOR_DEFENDANT_REFERENCE_ONE)), CPPI, SUMMONS_INITIATION_CODE);
+        prosecutionCaseFile.apply(new DefendantsParkedForSummonsApplicationApproval(APPLICATION_ID, parked, emptyList()));
+
+        assertThat(prosecutionCaseFile.isUrnUsedBySummonsApplication(), is(true));
+    }
+
+    @Test
+    public void isUrnUsedBySummonsApplication_afterSingleSummonsRejected_should_stayTrue() {
+        final ProsecutionWithReferenceData parked = getProsecutionWithReferenceData(
+                of(buildDefendant(FORENAME, SURNAME, BIRTH_DATE, DEFENDANT_ID, PROSECUTOR_DEFENDANT_REFERENCE_ONE)), CPPI, SUMMONS_INITIATION_CODE);
+        prosecutionCaseFile.apply(new DefendantsParkedForSummonsApplicationApproval(APPLICATION_ID, parked, emptyList()));
+        prosecutionCaseFile.apply(SummonsApplicationRejected.summonsApplicationRejected().withApplicationId(APPLICATION_ID).withCaseId(CASE_ID)
+                .withDefendantIds(newArrayList(fromString(DEFENDANT_ID)))
+                .withSummonsRejectedOutcome(summonsRejectedOutcome().withReasons(newArrayList("Rejection Reason")).build()).build());
+
+        assertThat(prosecutionCaseFile.isUrnUsedBySummonsApplication(), is(true));
+    }
+
+    // CAD-1997 Part C: a one-case summons submission reusing the master URN of a group summons application
+    @ParameterizedTest
+    @MethodSource("nonSpiChannels")
+    public void receiveCCCase_summonsWhenGroupApplicationRecordedForUrn_should_rejectWithDuplicatedProsecution(final Channel channel) {
+        prosecutionCaseFile.apply(GroupIdRecordedForSummonsApplication.groupIdRecordedForSummonsApplication()
+                .withCaseId(CASE_ID).withGroupId(randomUUID()).build());
+
+        final ProsecutionWithReferenceData summons = getProsecutionWithReferenceData(
+                of(buildDefendant(FORENAME, SURNAME, BIRTH_DATE, DEFENDANT_ID, PROSECUTOR_DEFENDANT_REFERENCE_ONE)), channel, SUMMONS_INITIATION_CODE);
+        final List<Object> eventList = prosecutionCaseFile.receiveCCCase(summons, new ArrayList<>(), new ArrayList<>(), referenceDataQueryService).toList();
+
+        assertThat(getFirstMatching(eventList, DefendantsParkedForSummonsApplicationApproval.class).isPresent(), is(false));
+        final Optional<CcProsecutionRejected> rejected = getFirstMatching(eventList, CcProsecutionRejected.class);
+        assertThat(rejected.isPresent(), is(true));
+        assertThat(rejected.get().getCaseErrors().stream().map(Problem::getCode).toList(), hasItem(ProblemCode.DUPLICATED_PROSECUTION.name()));
     }
 
     @Test

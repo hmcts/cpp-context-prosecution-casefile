@@ -231,7 +231,7 @@ public class ProgressionStub {
 
     /**
      * Stubs progression.query.case-exist-by-caseurn-list (CAD-1997). Whatever URNs are asked for, progression answers
-     * that {@code usedCaseUrns} are already used in CP (by a case or a court application). The response is upper-cased,
+     * that {@code usedCaseUrns} are already used in CP (by an existing case). The response is upper-cased,
      * as progression returns it.
      */
     public static void stubCaseExistByCaseUrnList(final Set<String> usedCaseUrns) {

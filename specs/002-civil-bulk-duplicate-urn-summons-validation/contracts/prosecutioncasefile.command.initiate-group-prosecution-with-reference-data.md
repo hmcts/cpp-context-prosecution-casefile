@@ -14,7 +14,7 @@ This is an additive, optional field, so it is backward compatible: existing send
 +          },
 +          "caseUrnExistsInCp": {
 +            "type": "boolean",
-+            "description": "Set to true by the command API when progression reports this case's prosecutorCaseReference as already used in Common Platform, by an existing case or an existing court application. Absent otherwise."
++            "description": "Set to true by the command API when progression reports this case's prosecutorCaseReference as already used in Common Platform by an existing case. Absent otherwise."
 +          }
          },
 ```

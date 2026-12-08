@@ -11,9 +11,11 @@ import static uk.gov.moj.cpp.prosecution.casefile.aggregate.GroupProsecutionCase
 import static uk.gov.moj.cpp.prosecution.casefile.aggregate.GroupProsecutionCaseFile.convertToProsecutionWithReferenceData;
 import static uk.gov.moj.cpp.prosecution.casefile.aggregate.GroupProsecutionCaseFile.toGroupCaseErrors;
 import static uk.gov.moj.cpp.prosecution.casefile.json.schemas.CaseProblem.caseProblem;
+import static uk.gov.moj.cpp.prosecution.casefile.validation.ProblemCode.DUPLICATED_PROSECUTION;
 import static uk.gov.moj.cpp.prosecution.casefile.validation.ValidationRuleExecutor.validate;
 import static uk.gov.moj.cpp.prosecution.casefile.validation.provider.CcProsecutionValidationRuleProvider.getCaseValidationRulesForCivil;
 import static uk.gov.moj.cpp.prosecution.casefile.validation.provider.CcProsecutionValidationRuleProvider.getGroupCasesValidationRules;
+import static uk.gov.moj.cpp.prosecution.casefile.validation.rules.CaseUrnAlreadyExistsValidationRule.duplicatedProsecution;
 
 import uk.gov.moj.cpp.prosecution.casefile.domain.DefendantsWithReferenceData;
 import uk.gov.moj.cpp.prosecution.casefile.domain.GroupProsecutionList;
@@ -127,6 +129,72 @@ public final class GroupProsecutionReceiver {
         }
 
         return emptyList();
+    }
+
+    /**
+     * CAD-1997 Part C: called by the command handler, after {@link #evaluate}, when the group's master URN is already
+     * used by another summons application. Turns {@code GroupCasesParkedForApproval} into a {@code GroupProsecutionRejected}
+     * with a {@code DUPLICATED_PROSECUTION} case error against the master URN, or adds that error to an existing rejection
+     * (once). Any other event is returned unchanged and in the same position.
+     */
+    public static List<Object> rejectForMasterUrnInUse(final List<Object> evaluatedEvents, final GroupProsecutionList groupProsecutionList) {
+        final Optional<String> masterUrn = groupProsecutionList.getGroupProsecutionWithReferenceDataList().stream()
+                .map(GroupProsecutionWithReferenceData::getGroupProsecution)
+                .filter(groupProsecution -> Boolean.TRUE.equals(groupProsecution.getIsGroupMaster()))
+                .map(groupProsecution -> groupProsecution.getCaseDetails().getProsecutorCaseReference())
+                .findFirst();
+        if (masterUrn.isEmpty()) {
+            return evaluatedEvents;
+        }
+
+        final List<Object> events = new ArrayList<>(evaluatedEvents.size());
+        for (final Object event : evaluatedEvents) {
+            if (event instanceof GroupCasesParkedForApproval) {
+                events.add(GroupProsecutionRejected.groupProsecutionRejected()
+                        .withGroupProsecutions(groupProsecutionList.getGroupProsecutionWithReferenceDataList().stream().map(GroupProsecutionWithReferenceData::getGroupProsecution).toList())
+                        .withChannel(groupProsecutionList.getChannel())
+                        .withGroupCaseErrors(toGroupCaseErrors(emptyList()))
+                        .withCaseErrors(new ArrayList<>(List.of(masterUrnCaseError(masterUrn.get(), new ArrayList<>()))))
+                        .withDefendantErrors(new ArrayList<>())
+                        .withExternalId(groupProsecutionList.getExternalId())
+                        .build());
+            } else if (event instanceof GroupProsecutionRejected groupProsecutionRejected) {
+                events.add(withMasterUrnCaseError(groupProsecutionRejected, masterUrn.get()));
+            } else {
+                events.add(event);
+            }
+        }
+        return events;
+    }
+
+    private static GroupProsecutionRejected withMasterUrnCaseError(final GroupProsecutionRejected groupProsecutionRejected, final String masterUrn) {
+        final List<CaseProblem> caseErrors = new ArrayList<>(ofNullable(groupProsecutionRejected.getCaseErrors()).orElse(emptyList()));
+        final Optional<CaseProblem> masterCaseError = caseErrors.stream()
+                .filter(caseError -> masterUrn.equals(caseError.getProsecutorCaseReference()))
+                .findFirst();
+
+        if (masterCaseError.isEmpty()) {
+            caseErrors.add(masterUrnCaseError(masterUrn, new ArrayList<>()));
+        } else {
+            final List<Problem> problems = ofNullable(masterCaseError.get().getProblems()).orElse(emptyList());
+            if (problems.stream().anyMatch(problem -> DUPLICATED_PROSECUTION.name().equals(problem.getCode()))) {
+                return groupProsecutionRejected;
+            }
+            caseErrors.set(caseErrors.indexOf(masterCaseError.get()), masterUrnCaseError(masterUrn, new ArrayList<>(problems)));
+        }
+
+        return GroupProsecutionRejected.groupProsecutionRejected()
+                .withValuesFrom(groupProsecutionRejected)
+                .withCaseErrors(caseErrors)
+                .build();
+    }
+
+    private static CaseProblem masterUrnCaseError(final String masterUrn, final List<Problem> existingProblems) {
+        existingProblems.add(duplicatedProsecution(masterUrn));
+        return caseProblem()
+                .withProsecutorCaseReference(masterUrn)
+                .withProblems(existingProblems)
+                .build();
     }
 
     private static List<DefendantProblem> validateDefendants(final GroupProsecutionList groupProsecutionList, final List<DefendantRefDataEnricher> defendantRefDataEnrichers, final ReferenceDataQueryService referenceDataQueryService, final Stream.Builder builder, final Boolean isCivil) {

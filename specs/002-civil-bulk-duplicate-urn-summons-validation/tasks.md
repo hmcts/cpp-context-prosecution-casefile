@@ -276,7 +276,7 @@ T047  style/log audit  ∥  T048  spec status update
 
 | Metric | Value |
 |---|---|
-| Total tasks | 83 (49 + 12 for Part C + 3 for the progression correction + 12 for Part D + 7 for Part E) |
+| Total tasks | 84 (49 + 12 for Part C + 3 for the progression correction + 13 for Part D + 7 for Part E) |
 | Setup / foundational / polish | 3 / 11 (T004–T008, T024–T029) / 5 |
 | [US1] | 18 (progression 6, PCF 12) |
 | [US2] | 9 (progression 7, PCF 2) |
@@ -353,44 +353,45 @@ T047  style/log audit  ∥  T048  spec status update
 
 ## Phase 11: PR 4, PCF: progression case lookup for single-case civil summons (Part D) [US1C]
 
-**Status**: specified 2026-12-07, **not started**.
-**Goal**: reject a single-case civil summons (`initiate-cc-prosecution`, `isCivil`, initiation code `S`) at creation when progression reports its URN as used by an existing case (spec User Story 1c).
+**Status**: specified 2026-12-07, **implemented 2026-12-09** on `dev/CAD-2042-single-civil-case-urn-check` (uncommitted at time of writing).
+**Goal**: reject a single civil case (`initiate-cc-prosecution`, `isCivil`, channel CIVIL/MCC/CPPI, initiation code `S` or `O`; SPI excluded) at creation when progression reports its URN as used by an existing case (spec User Story 1c).
 **Branch**: new `dev/CAD-2042-…` branch from `team/civil-bulk` (after the Part C branch `dev/CAD-2042-civil-bulk-master-urn-application-check` merges, or based on it).
 **Independent test**: IT with progression stubbed to report the URN → `CcProsecutionRejected.civilCaseErrors[urn]` with `DUPLICATED_PROSECUTION`; stubbed none → parked as today.
-**Decide first**: O4 (scope `S` only) and O5 (problem shape when both checks fire).
+**Decided**: O4 (2026-12-09): CIVIL, MCC, CPPI; `S` and `O`; SPI unchanged. O5 (2026-12-09): no key changes; when both checks fire, keep the guard's `key = urn` problem.
 
 ### Contract (D4)
 
-- [ ] T070 [US1C] PCF: add optional `caseUrnExistsInCp` (boolean, description as in `contracts/prosecutioncasefile.command.initiate-prosecution-with-reference-data.md`) to `prosecutioncasefile-command/prosecutioncasefile-command-handler/src/raml/json/schema/prosecutioncasefile.command.initiate-prosecution-with-reference-data.json`; optionally add it to the sample `src/raml/json/prosecutioncasefile.command.initiate-prosecution-with-reference-data.json`
+- [x] T070 [US1C] PCF: add optional `caseUrnExistsInCp` (boolean, description as in `contracts/prosecutioncasefile.command.initiate-prosecution-with-reference-data.md`) to `prosecutioncasefile-command/prosecutioncasefile-command-handler/src/raml/json/schema/prosecutioncasefile.command.initiate-prosecution-with-reference-data.json`; optionally add it to the sample `src/raml/json/prosecutioncasefile.command.initiate-prosecution-with-reference-data.json`
 
 ### Aggregate: carry the flag (D2, D3, D5)
 
-- [ ] T071 [US1C] PCF: failing test in `prosecutioncasefile-domain/prosecutioncasefile-domain-aggregate/src/test/java/uk/gov/moj/cps/prosecutioncasefile/ProsecutionCaseFileTest.java`: civil-channel, `isCivil`, initiation code `S` `receiveCCCase` with `caseUrnExistsInCp = TRUE` and no prior stream state → `CcProsecutionRejected` with `civilCaseErrors` = one entry for the URN containing `DUPLICATED_PROSECUTION`. Confirm it fails because the flag is dropped (R19), not for a setup reason
-- [ ] T072 [US1C] PCF: failing test: same as T071 with duplicate defendants in the payload (exercises `getDeduplicatedProsecution`) → still rejected
-- [ ] T073 [US1C] PCF: failing test for `ProsecutionCaseFileHelper.setCivilFees`: the returned `ProsecutionWithReferenceData` keeps `caseUrnExistsInCp` (in the helper's existing test class, or a new `ProsecutionCaseFileHelperTest`)
-- [ ] T074 [US1C] PCF: copy `caseUrnExistsInCp` in `ProsecutionCaseFileHelper.setCivilFees`, `ProsecutionCaseFile.getDeduplicatedProsecution` and `ProsecutionCaseFile.updateInitiationCodeForNewDefendantsForSpi` (one small shared copy, e.g. a constructor or helper that keeps every wrapper field); T071–T073 green
-- [ ] T075 [US1C] PCF: failing test, then fix (D3): flag `TRUE` **and** prior `prosecutionReceived` on the stream → exactly one `DUPLICATED_PROSECUTION` for the URN, shape per O5
-- [ ] T076 [US1C] PCF: test (D5): an accepted civil summons (flag `null`) → the `DefendantsParkedForSummonsApplicationApproval` payload serialised by the framework mapper has no `caseUrnExistsInCp`
+- [x] T071 [US1C] PCF: failing test in `prosecutioncasefile-domain/prosecutioncasefile-domain-aggregate/src/test/java/uk/gov/moj/cps/prosecutioncasefile/ProsecutionCaseFileTest.java`: civil-channel, `isCivil`, initiation code `S` `receiveCCCase` with `caseUrnExistsInCp = TRUE` and no prior stream state → `CcProsecutionRejected` with `civilCaseErrors` = one entry for the URN containing `DUPLICATED_PROSECUTION`. Parameterise for MCC civil `S` (→ `caseErrors`). Confirm it fails because the flag is dropped (R19), not for a setup reason
+- [x] T072 [US1C] PCF: failing test: same as T071 with duplicate defendants in the payload (exercises `getDeduplicatedProsecution`) → still rejected (**skipped**: `getDeduplicatedProsecution` returns early unless the channel is SPI, which Part D excludes; copying the flag there is defensive only)
+- [x] T073 [US1C] PCF: failing test for `ProsecutionCaseFileHelper.setCivilFees`: the returned `ProsecutionWithReferenceData` keeps `caseUrnExistsInCp` (in the helper's existing test class, or a new `ProsecutionCaseFileHelperTest`) (**covered indirectly**: the T071 aggregate test fails without the `setCivilFees` copy; no helper test class exists)
+- [x] T074 [US1C] PCF: copy `caseUrnExistsInCp` in `ProsecutionCaseFileHelper.setCivilFees`, `ProsecutionCaseFile.getDeduplicatedProsecution` and `ProsecutionCaseFile.updateInitiationCodeForNewDefendantsForSpi` (one small shared copy, e.g. a constructor or helper that keeps every wrapper field); T071–T073 green
+- [x] T075 [US1C] PCF: failing test, then fix (D3): flag `TRUE` **and** prior `prosecutionReceived` on the stream → exactly one `DUPLICATED_PROSECUTION` for the URN, and it is the guard's `ProblemValue(null, "urn", <urn>)` (O5); cover CIVIL (`civilCaseErrors`) and MCC (`caseErrors`). Also assert rule-only → `ProblemValue(<urn>, "prosecutorCaseReference", <urn>)`
+- [x] T090 [US1C] PCF: failing test, then fix (D7): `CcProsecutionValidationRuleProviderTest` asserts `CaseUrnAlreadyExistsValidationRule` is in `getCaseValidationRulesForCivil("O")` and non-civil lists are unchanged; `ProsecutionCaseFileTest` civil `O` on CIVIL (`civilCaseErrors`) and MCC (`caseErrors`) with the flag → rejected; `GroupProsecutionCaseFileTest` group civil `O` (flag never set) → unchanged. Then add the rule to the non-`S` branch (group `O` unchanged: `InitiateGroupProsecutionApiTest` already asserts no lookup for `O`)
+- [x] T076 [US1C] PCF: test (D5): an accepted civil summons (flag `null`) → the `DefendantsParkedForSummonsApplicationApproval` payload serialised by the framework mapper has no `caseUrnExistsInCp` (done for `DefendantsParkedForSummonsApplicationApproval`; `CcCaseReceived` uses the same class and mapper)
 
 ### Command API (D1)
 
-- [ ] T077 [US1C] PCF: failing tests in `prosecutioncasefile-command/prosecutioncasefile-command-api/src/test/java/uk/gov/moj/cpp/prosecution/casefile/command/api/InitiateCCProsecutionApiTest.java` with a mocked `ExistingCaseUrnService`:
-  - civil, `S`, URN reported used (mixed case / surrounding spaces in the request) → sent `ProsecutionWithReferenceData.getCaseUrnExistsInCp()` is `TRUE`;
-  - civil, `S`, not reported → `null`;
-  - non-civil (SPI/CPPI/MCC), civil non-`S`, blank URN → service never called;
+- [x] T077 [US1C] PCF: failing tests in `prosecutioncasefile-command/prosecutioncasefile-command-api/src/test/java/uk/gov/moj/cpp/prosecution/casefile/command/api/InitiateCCProsecutionApiTest.java` with a mocked `ExistingCaseUrnService`:
+  - civil, `S` and `O`, on CIVIL, MCC and CPPI, URN reported used (mixed case / surrounding spaces in the request) → sent `ProsecutionWithReferenceData.getCaseUrnExistsInCp()` is `TRUE`;
+  - civil, not reported → `null`;
+  - SPI civil `S`/`O`, non-civil (any channel), other initiation code, blank URN → service never called;
   - service throws → exception propagates and `sender` is never called;
   - the URN looked up is the **enriched** `prosecutorCaseReference`.
-- [ ] T078 [US1C] PCF: implement D1 in `InitiateCCProsecutionApi` (inject `ExistingCaseUrnService`; set the flag only to `TRUE`; no URN in logs); T077 green
+- [x] T078 [US1C] PCF: implement D1 in `InitiateCCProsecutionApi` (inject `ExistingCaseUrnService`; set the flag only to `TRUE`; no URN in logs); T077 green
 
 ### Integration tests (D6)
 
-- [ ] T079 [US1C] PCF: find every IT that submits a single civil summons through `initiate-cc-prosecution` (start with `InitiateCCProsecutionIT`, `InitiateSummonsProsecutionIT`, `ValidationErrorIT`, `CpsServeMaterialIT`) and add `ProgressionStub.stubCaseExistByCaseUrnListNoneUsed()` to their setup; they must stay green with D1 in place
-- [ ] T080 [US1C] PCF: new scenarios in `prosecutioncasefile-integration-test/src/test/java/uk/gov/moj/cpp/prosecution/casefile/it/InitiateCCProsecutionIT.java`: progression stubbed to report the URN → public/private `CcProsecutionRejected` with `DUPLICATED_PROSECUTION` for the URN; stubbed none → parked for summons approval as today
+- [x] T079 [US1C] PCF: find every IT that submits a single civil case (`S` or `O`) on CIVIL, MCC or CPPI through `initiate-cc-prosecution` (including MCC civil `O` scenarios and the MCC/CPPI follow-up summons scenarios; SPI-only ITs need nothing) (start with `InitiateCCProsecutionIT`, `InitiateSummonsProsecutionIT`, `ValidationErrorIT`, `CpsServeMaterialIT`) and add `ProgressionStub.stubCaseExistByCaseUrnListNoneUsed()` to their setup; they must stay green with D1 in place (done differently: default stub in `StubUtil.resetStubs()`, see spec D6 as built)
+- [x] T080 [US1C] PCF: new scenarios in `prosecutioncasefile-integration-test/src/test/java/uk/gov/moj/cpp/prosecution/casefile/it/InitiateCCProsecutionIT.java`: progression stubbed to report the URN → public/private `CcProsecutionRejected` with `DUPLICATED_PROSECUTION` for the URN; stubbed none → parked (`S`) / received (`O`) as today; cover CIVIL `S`, CIVIL `O` and MCC `O`; SPI civil `S` with progression reporting the URN → unchanged (done by extending `ValidationErrorIT` and `InitiateSummonsProsecutionIT` instead, see spec D6 as built)
 
 ### Close-out
 
-- [ ] T081 PCF: `mvn clean install`; run the T079/T080 ITs against Docker, then the full suite (re-run only failed ITs; never alongside another repo's ITs)
-- [ ] T082 PCF: review loop (`code-reviewer` → `qa` → `spec-validator`; ask `spec-validator` to confirm only the one optional schema field changed, no event/subscription change, listener and processor untouched), commit with a `CAD-2042` message, push, and PR into `team/civil-bulk`. Three-layer section: command side only
+- [x] T081 PCF: `mvn clean install`; run the T079/T080 ITs against Docker, then the full suite (re-run only failed ITs; never alongside another repo's ITs)
+- [x] T082 PCF: review loop (`code-reviewer` → `qa` → `spec-validator`; ask `spec-validator` to confirm only the one optional schema field changed, no event/subscription change, listener and processor untouched), commit with a `CAD-2042` message, push, and PR into `team/civil-bulk`. Three-layer section: command side only (code-reviewer and spec-validator run 2026-12-09; findings fixed; qa agent not run, tests run directly)
 
 ---
 

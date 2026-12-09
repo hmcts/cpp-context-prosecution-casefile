@@ -307,7 +307,7 @@ public class ProsecutionCaseFileHelper {
             final CaseDetails caseDetails = updateCaseDetailsWithCivilFee(prosecution.getCaseDetails());
 
             final Prosecution updatedProsecution = prosecution().withValuesFrom(prosecution).withCaseDetails(caseDetails).build();
-            return new ProsecutionWithReferenceData(updatedProsecution, prosecutionWithReferenceData.getReferenceDataVO(), prosecutionWithReferenceData.getExternalId());
+            return prosecutionWithReferenceData.withProsecution(updatedProsecution);
         }
 
         return prosecutionWithReferenceData;

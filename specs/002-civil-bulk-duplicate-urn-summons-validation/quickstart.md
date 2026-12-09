@@ -46,13 +46,13 @@ mvn clean install
 mvn -pl prosecutioncasefile-integration-test test -Dit.test=InitiateGroupProsecutionIT
 ```
 
-## 2b. PCF Part D (single-case civil summons, CAD-2042, not started)
+## 2b. PCF Part D (single-case civil cases on CIVIL/MCC/CPPI, `S` and `O`, CAD-2042, implemented 2026-12-09)
 
 ```bash
 git checkout team/civil-bulk && git pull && git checkout -b dev/CAD-2042-<name>   # see tasks Phase 11
-mvn -pl prosecutioncasefile-domain/prosecutioncasefile-domain-aggregate -am test -Dtest='ProsecutionCaseFileTest'
+mvn -pl prosecutioncasefile-domain/prosecutioncasefile-domain-aggregate -am test -Dtest='ProsecutionCaseFileTest,CcProsecutionValidationRuleProviderTest,GroupProsecutionCaseFileTest'
 mvn -pl prosecutioncasefile-command/prosecutioncasefile-command-api -am test -Dtest='InitiateCCProsecutionApiTest'
-mvn -pl prosecutioncasefile-integration-test test -Dit.test=InitiateCCProsecutionIT
+mvn -pl prosecutioncasefile-integration-test test -Dit.test='InitiateCCProsecutionIT,InitiateSummonsProsecutionIT,ValidationErrorIT'
 ```
 
 ## 2c. PCF Part E (defendant rule parity for civil bulk, CAD-2042, not started)

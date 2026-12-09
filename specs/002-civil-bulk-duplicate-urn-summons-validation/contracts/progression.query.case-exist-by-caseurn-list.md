@@ -65,4 +65,4 @@ New DRL rule with the same groups as `progression.query.case-exist-by-caseurn` (
 
 ## Errors
 
-Any non-2xx response or a timeout makes the PCF command fail and be redelivered (fail-closed).
+Any non-2xx response or a timeout makes the PCF request fail with nothing sent (fail-closed); the caller retries (REST resource, no framework redelivery).

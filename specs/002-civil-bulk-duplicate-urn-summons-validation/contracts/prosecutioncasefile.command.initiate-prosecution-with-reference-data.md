@@ -2,7 +2,7 @@
 
 **File**: `prosecutioncasefile-command/prosecutioncasefile-command-handler/src/raml/json/schema/prosecutioncasefile.command.initiate-prosecution-with-reference-data.json` (the schema the messaging RAML maps to `application/vnd.prosecutioncasefile.command.initiate-cc-prosecution-with-reference-data+json`).
 
-**Status**: specified 2026-12-07, not implemented.
+**Status**: specified 2026-12-07, implemented 2026-12-09.
 
 This is an additive, optional field, so it is backward compatible: existing senders (SPI, CPPI, MCC, civil) and stored commands still validate. The schema has no `additionalProperties: false`, but the field is declared explicitly (Constitution Principle I), mirroring the group schema.
 
@@ -14,7 +14,7 @@ This is an additive, optional field, so it is backward compatible: existing send
 +    },
 +    "caseUrnExistsInCp": {
 +      "type": "boolean",
-+      "description": "Set to true by the command API, for a single-case civil summons only, when progression reports the prosecutorCaseReference as already used in Common Platform by an existing case. Absent otherwise."
++      "description": "Set to true by the command API, for a single-case civil case (CIVIL, MCC or CPPI channel; initiation code S or O) only, when progression reports the prosecutorCaseReference as already used in Common Platform by an existing case. Absent otherwise."
 +    }
    },
 ```

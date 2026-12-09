@@ -12,7 +12,8 @@ import uk.gov.moj.cpp.prosecution.casefile.json.schemas.ProblemValue;
 import uk.gov.moj.cpp.prosecution.casefile.service.ReferenceDataQueryService;
 
 /**
- * Rejects a civil summons case whose URN is already used in Common Platform by an existing case (CAD-1997).
+ * Rejects a civil case whose URN is already used in Common Platform by an existing case (CAD-1997): civil bulk
+ * summons cases, and single civil cases on CIVIL, MCC and CPPI with initiation code S or O (spec 002 Part D).
  * The command API sets {@code caseUrnExistsInCp} from progression's {@code progression.query.case-exist-by-caseurn-list};
  * this rule only reads it, so no remote call happens here.
  */
@@ -36,5 +37,15 @@ public class CaseUrnAlreadyExistsValidationRule implements ValidationRule<Prosec
      */
     public static Problem duplicatedProsecution(final String caseUrn) {
         return newProblem(DUPLICATED_PROSECUTION, new ProblemValue(caseUrn, PROSECUTOR_CASE_REFERENCE, caseUrn));
+    }
+
+    /**
+     * True for a problem raised by this rule (as opposed to another DUPLICATED_PROSECUTION, such as the aggregate's
+     * own guard, which uses the key {@code urn}).
+     */
+    public static boolean isDuplicatedProsecution(final Problem problem) {
+        return DUPLICATED_PROSECUTION.name().equals(problem.getCode())
+                && problem.getValues() != null
+                && problem.getValues().stream().anyMatch(value -> PROSECUTOR_CASE_REFERENCE.equals(value.getKey()));
     }
 }

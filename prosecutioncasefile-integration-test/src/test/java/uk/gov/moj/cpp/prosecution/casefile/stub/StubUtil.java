@@ -27,6 +27,8 @@ public class StubUtil {
     public static void resetStubs() {
         reset();
         stubPingFor("usersgroups-service");
+        // spec 002 Part D: single civil cases (CIVIL, MCC, CPPI; S or O) look their URN up in progression; default is "not used"
+        ProgressionStub.stubCaseExistByCaseUrnListNoneUsed();
     }
 
     public static void setupUsersGroupQueryStub() {

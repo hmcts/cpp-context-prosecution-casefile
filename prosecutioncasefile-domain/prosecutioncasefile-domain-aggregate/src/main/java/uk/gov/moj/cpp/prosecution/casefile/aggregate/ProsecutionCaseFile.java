@@ -129,6 +129,7 @@ import uk.gov.moj.cpp.prosecution.casefile.refdata.proscase.CaseRefDataEnricher;
 import uk.gov.moj.cpp.prosecution.casefile.service.ReferenceDataQueryService;
 import uk.gov.moj.cpp.prosecution.casefile.validation.context.ReferenceDataValidationContext;
 import uk.gov.moj.cpp.prosecution.casefile.validation.provider.MaterialValidationRuleProvider;
+import uk.gov.moj.cpp.prosecution.casefile.validation.rules.CaseUrnAlreadyExistsValidationRule;
 import uk.gov.moj.cps.prosecutioncasefile.common.AddMaterialCommonV2;
 import uk.gov.moj.cps.prosecutioncasefile.domain.event.CaseCreatedSuccessfully;
 import uk.gov.moj.cps.prosecutioncasefile.domain.event.CaseCreatedSuccessfullyWithWarnings;
@@ -528,6 +529,10 @@ public class ProsecutionCaseFile implements Aggregate {
         final List<DefendantProblem> defendantErrors = validateDefendantErrors(prosecution.getCaseDetails(), prosecutionChannel, defendantsWithReferenceData, referenceDataQueryService, builder, isMCCWithListNewHearing,isStandaloneCaseWithoutHearing, isCivil, Boolean.FALSE);
 
         if ((messageFromCppiOrMccOrCivil && prosecutionReceived) || summonsApplicationAlreadyExistsForUrn()) {
+            if (Boolean.TRUE.equals(prosecutionWithReferenceData.getCaseUrnExistsInCp())) {
+                // One DUPLICATED_PROSECUTION per URN: this guard's problem wins over the progression rule's (spec 002 D3, O5)
+                caseProblems.removeIf(CaseUrnAlreadyExistsValidationRule::isDuplicatedProsecution);
+            }
             caseProblems.add(newProblem(DUPLICATED_PROSECUTION, "urn", prosecution.getCaseDetails().getProsecutorCaseReference()));
         }
 
@@ -588,7 +593,7 @@ public class ProsecutionCaseFile implements Aggregate {
                         .withInitiationCode(getDefendantInitiationCode(defendant)).build()).collect(toList());
 
         final Prosecution updatedProsecution = prosecution().withValuesFrom(prosecutionWithReferenceData.getProsecution()).withDefendants(newDefendants).build();
-        return new ProsecutionWithReferenceData(updatedProsecution, prosecutionWithReferenceData.getReferenceDataVO(), prosecutionWithReferenceData.getExternalId());
+        return prosecutionWithReferenceData.withProsecution(updatedProsecution);
     }
 
     private String getDefendantInitiationCode(final Defendant defendant) {
@@ -632,7 +637,7 @@ public class ProsecutionCaseFile implements Aggregate {
                     .withCaseId(caseId)
                     .build());
             final Prosecution updatedProsecution = prosecution().withValuesFrom(prosecutionWithReferenceData.getProsecution()).withDefendants(newDefendants).build();
-            return new ProsecutionWithReferenceData(updatedProsecution, prosecutionWithReferenceData.getReferenceDataVO(), prosecutionWithReferenceData.getExternalId());
+            return prosecutionWithReferenceData.withProsecution(updatedProsecution);
         }
         return prosecutionWithReferenceData;
     }

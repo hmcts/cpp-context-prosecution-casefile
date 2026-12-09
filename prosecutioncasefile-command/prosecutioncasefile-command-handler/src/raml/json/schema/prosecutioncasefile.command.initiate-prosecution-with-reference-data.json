@@ -9,6 +9,10 @@
     "externalId": {
       "$ref": "http://justice.gov.uk/domain/core/common/definitions.json#/definitions/uuid",
       "description": "ID originating from the client (SPI or CPPI) for referencing the original message"
+    },
+    "caseUrnExistsInCp": {
+      "type": "boolean",
+      "description": "Set to true by the command API, for a single-case civil case (CIVIL, MCC or CPPI channel; initiation code S or O) only, when progression reports the prosecutorCaseReference as already used in Common Platform by an existing case. Absent otherwise."
     }
   },
   "required": [

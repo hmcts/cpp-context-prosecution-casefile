@@ -7,10 +7,13 @@ import static org.hamcrest.Matchers.is;
 import uk.gov.justice.services.common.converter.jackson.ObjectMapperProducer;
 import uk.gov.moj.cpp.prosecution.casefile.domain.GroupProsecutionList;
 import uk.gov.moj.cpp.prosecution.casefile.domain.GroupProsecutionWithReferenceData;
+import uk.gov.moj.cpp.prosecution.casefile.domain.ProsecutionWithReferenceData;
+import uk.gov.moj.cpp.prosecution.casefile.event.DefendantsParkedForSummonsApplicationApproval;
 import uk.gov.moj.cpp.prosecution.casefile.event.GroupCasesParkedForApproval;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.CaseDetails;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.Channel;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.GroupProsecution;
+import uk.gov.moj.cpp.prosecution.casefile.json.schemas.Prosecution;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -22,6 +25,8 @@ import org.junit.jupiter.api.Test;
 /**
  * Guards research R7: caseUrnExistsInCp must not change the persisted group-cases-* event payloads for accepted
  * cases (flag is null there), and must survive the command API -> command handler JSON hop when TRUE.
+ * The single-case tests guard the same for Part D (D5): DefendantsParkedForSummonsApplicationApproval and the
+ * initiate-cc-prosecution-with-reference-data command.
  */
 class CaseUrnExistsInCpPayloadShapeTest {
 
@@ -51,6 +56,40 @@ class CaseUrnExistsInCpPayloadShapeTest {
 
         final GroupProsecutionList roundTripped = objectMapper.readValue(json, GroupProsecutionList.class);
         assertThat(roundTripped.getGroupProsecutionWithReferenceDataList().get(0).getCaseUrnExistsInCp(), is(Boolean.TRUE));
+    }
+
+    @Test
+    void singleCaseParkedForApprovalPayloadOmitsFlagWhenNull() {
+        final DefendantsParkedForSummonsApplicationApproval event =
+                new DefendantsParkedForSummonsApplicationApproval(randomUUID(), singleCivilCase(null), new ArrayList<>());
+
+        final JsonNode item = objectMapper.valueToTree(event).at("/prosecutionWithReferenceData");
+
+        assertThat(item.has("prosecution"), is(true));
+        assertThat(item.has(FLAG), is(false));
+    }
+
+    @Test
+    void singleCaseCommandPayloadCarriesFlagWhenTrueAndRoundTrips() throws Exception {
+        final String json = objectMapper.writeValueAsString(singleCivilCase(Boolean.TRUE));
+
+        assertThat(objectMapper.readTree(json).get(FLAG).asBoolean(), is(true));
+        assertThat(objectMapper.readValue(json, ProsecutionWithReferenceData.class).getCaseUrnExistsInCp(), is(Boolean.TRUE));
+    }
+
+    private static ProsecutionWithReferenceData singleCivilCase(final Boolean caseUrnExistsInCp) {
+        final ProsecutionWithReferenceData prosecutionWithReferenceData = new ProsecutionWithReferenceData(Prosecution.prosecution()
+                .withChannel(Channel.CIVIL)
+                .withIsCivil(true)
+                .withCaseDetails(CaseDetails.caseDetails()
+                        .withCaseId(randomUUID())
+                        .withInitiationCode("S")
+                        .withProsecutorCaseReference("PAR-200")
+                        .build())
+                .withDefendants(new ArrayList<>())
+                .build());
+        prosecutionWithReferenceData.setCaseUrnExistsInCp(caseUrnExistsInCp);
+        return prosecutionWithReferenceData;
     }
 
     private static GroupProsecutionList groupProsecutionList(final Boolean caseUrnExistsInCp) {

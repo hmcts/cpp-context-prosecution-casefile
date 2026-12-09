@@ -336,10 +336,11 @@ public class CcProsecutionValidationRuleProviderTest {
     }
 
     @Test
-    public void civilNonSummonsCaseRules_should_notIncludeCaseUrnAlreadyExistsRule() {
-        final List<ValidationRule<ProsecutionWithReferenceData, ReferenceDataQueryService>> validationRules = CcProsecutionValidationRuleProvider.getCaseValidationRulesForCivil(null);
+    public void civilNonSummonsCaseRules_should_includeCaseUrnAlreadyExistsRule() {
+        // Part D (D7): single civil "O" cases are checked too. A no-op for group "O" cases, whose flag is never set.
+        final List<ValidationRule<ProsecutionWithReferenceData, ReferenceDataQueryService>> validationRules = CcProsecutionValidationRuleProvider.getCaseValidationRulesForCivil("O");
 
-        assertFalse(validationRules.stream().anyMatch(rule -> rule instanceof CaseUrnAlreadyExistsValidationRule));
+        assertTrue(validationRules.stream().anyMatch(rule -> rule instanceof CaseUrnAlreadyExistsValidationRule));
     }
 
     @Test
@@ -363,6 +364,9 @@ public class CcProsecutionValidationRuleProviderTest {
 
         assertTrue(validationRulesForFalse.stream().map((Function<ValidationRule<ProsecutionWithReferenceData, ReferenceDataQueryService>, ? extends Class<? extends ValidationRule>>) ValidationRule<ProsecutionWithReferenceData, ReferenceDataQueryService>::getClass).anyMatch(s -> s.equals(CaseMarkersValidationAndEnricherRule.class)));
         assertTrue(validationRulesForNull.stream().map((Function<ValidationRule<ProsecutionWithReferenceData, ReferenceDataQueryService>, ? extends Class<? extends ValidationRule>>) ValidationRule<ProsecutionWithReferenceData, ReferenceDataQueryService>::getClass).anyMatch(s -> s.equals(CaseMarkersValidationAndEnricherRule.class)));
+        // the progression URN rule is civil-only
+        assertFalse(validationRulesForFalse.stream().anyMatch(rule -> rule instanceof CaseUrnAlreadyExistsValidationRule));
+        assertFalse(validationRulesForNull.stream().anyMatch(rule -> rule instanceof CaseUrnAlreadyExistsValidationRule));
     }
 
 }

@@ -174,7 +174,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
@@ -367,15 +369,23 @@ public class ProsecutionCaseFileTest {
         assertThat(ccProsecutionRejected.get().getDefendantErrors().get(0).getProsecutorDefendantReference(), is(PROSECUTOR_DEFENDANT_REFERENCE_TWO));
     }
 
-    @Test
-    public void shouldRaiseCaseRejectedWithCivilCaseErrorsWrappingCaseProblemsForCivilCase() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    public void shouldRaiseCaseRejectedWithCivilCaseErrorsWrappingCaseProblemsForCivilCase(final boolean priorCaseParkedForSummonsApproval) {
         final LocalDate offenceCommittedDate = of(2018, 3, 2);
         final ProsecutionWithReferenceData referenceData = getProsecutionWithReferenceDataAndCivilFees(
                 of(buildDefendant(SECOND_FORENAME, SECOND_SURNAME, SECOND_BIRTH_DATE, SECOND_DEFENDANT_ID, PROSECUTOR_DEFENDANT_REFERENCE_ONE)), CIVIL, true, emptyList());
-        prosecutionCaseFile.apply(ccCaseReceived().withProsecutionWithReferenceData(referenceData).build());
+        if (priorCaseParkedForSummonsApproval) {
+            // guard fires through summonsApplicationAlreadyExistsForUrn() rather than prosecutionReceived
+            prosecutionCaseFile.apply(new DefendantsParkedForSummonsApplicationApproval(APPLICATION_ID, referenceData, emptyList()));
+        } else {
+            prosecutionCaseFile.apply(ccCaseReceived().withProsecutionWithReferenceData(referenceData).build());
+        }
 
         final ProsecutionWithReferenceData subsequentReferenceData = getProsecutionWithReferenceDataAndCivilFees(
                 of(buildDefendantWithOffence(offenceCommittedDate, now().plusYears(1), PROSECUTOR_DEFENDANT_REFERENCE_TWO)), CIVIL, true, emptyList());
+        // progression also reports the URN (Part D): still one DUPLICATED_PROSECUTION, the guard's (O5)
+        subsequentReferenceData.setCaseUrnExistsInCp(Boolean.TRUE);
 
         final Stream<Object> objectStream = prosecutionCaseFile.receiveCCCase(subsequentReferenceData, new ArrayList<>(), new ArrayList<>(), referenceDataQueryService);
         final List<Object> eventList = objectStream.toList();
@@ -389,6 +399,7 @@ public class ProsecutionCaseFileTest {
         assertThat(civilCaseErrors.get(0).getProsecutorCaseReference(), is(PROSECUTOR_CASE_REFERENCE));
         assertThat(civilCaseErrors.get(0).getProblems(), hasSize(1));
         assertThat(civilCaseErrors.get(0).getProblems().get(0).getCode(), is(ProblemCode.DUPLICATED_PROSECUTION.name()));
+        assertThat(civilCaseErrors.get(0).getProblems().get(0).getValues().get(0).getKey(), is("urn"));
 
         // a civil case must not populate the legacy flat caseErrors field
         assertThat(ccProsecutionRejected.get().getCaseErrors(), is(nullValue()));
@@ -419,18 +430,21 @@ public class ProsecutionCaseFileTest {
         assertThat(ccProsecutionRejected.get().getCivilCaseErrors(), is(nullValue()));
     }
 
-    @Test
-    public void shouldRaiseCaseRejectedWithFlatCaseErrorsForMCCCaseFlaggedAsCivil() {
+    @ParameterizedTest
+    @EnumSource(value = Channel.class, names = {"MCC", "CPPI"})
+    public void shouldRaiseCaseRejectedWithFlatCaseErrorsForMCCCaseFlaggedAsCivil(final Channel channel) {
         // isCivil can be true for MCC-channel cases (a separate migrated-case path); the civil-only
         // branch must not intercept them, since ProsecutionRejectedProcessor's MCC branch reads
         // getCaseErrors() unconditionally and would NPE / silently drop errors otherwise.
         final LocalDate offenceCommittedDate = of(2018, 3, 2);
         final ProsecutionWithReferenceData referenceData = getProsecutionWithReferenceDataAndCivilFees(
-                of(buildDefendant(SECOND_FORENAME, SECOND_SURNAME, SECOND_BIRTH_DATE, SECOND_DEFENDANT_ID, PROSECUTOR_DEFENDANT_REFERENCE_ONE)), MCC, true, emptyList());
+                of(buildDefendant(SECOND_FORENAME, SECOND_SURNAME, SECOND_BIRTH_DATE, SECOND_DEFENDANT_ID, PROSECUTOR_DEFENDANT_REFERENCE_ONE)), channel, true, emptyList());
         prosecutionCaseFile.apply(ccCaseReceived().withProsecutionWithReferenceData(referenceData).build());
 
         final ProsecutionWithReferenceData subsequentReferenceData = getProsecutionWithReferenceDataAndCivilFees(
-                of(buildDefendantWithOffence(offenceCommittedDate, now().plusYears(1), PROSECUTOR_DEFENDANT_REFERENCE_TWO)), MCC, true, emptyList());
+                of(buildDefendantWithOffence(offenceCommittedDate, now().plusYears(1), PROSECUTOR_DEFENDANT_REFERENCE_TWO)), channel, true, emptyList());
+        // progression also reports the URN (Part D): still one DUPLICATED_PROSECUTION, the guard's (O5)
+        subsequentReferenceData.setCaseUrnExistsInCp(Boolean.TRUE);
 
         final Stream<Object> objectStream = prosecutionCaseFile.receiveCCCase(subsequentReferenceData, new ArrayList<>(), new ArrayList<>(), referenceDataQueryService);
         final List<Object> eventList = objectStream.toList();
@@ -442,7 +456,43 @@ public class ProsecutionCaseFileTest {
         final List<Problem> caseErrors = ccProsecutionRejected.get().getCaseErrors();
         assertThat(caseErrors, hasSize(1));
         assertThat(caseErrors.get(0).getCode(), is(ProblemCode.DUPLICATED_PROSECUTION.name()));
+        assertThat(caseErrors.get(0).getValues().get(0).getKey(), is("urn"));
         assertThat(ccProsecutionRejected.get().getCivilCaseErrors(), is(nullValue()));
+    }
+
+    @ParameterizedTest
+    @MethodSource("singleCivilCasesCheckedAgainstProgression")
+    void shouldRejectNewSingleCivilCaseWhenProgressionReportsUrnAlreadyUsed(final Channel channel, final String initiationCode) {
+        final ProsecutionWithReferenceData prosecutionWithReferenceData =
+                getCivilProsecutionWithReferenceDataForSingleCase(initiationCode, now().minusDays(2), DATE_OF_HEARING, now().minusDays(30), channel);
+        prosecutionWithReferenceData.setCaseUrnExistsInCp(Boolean.TRUE);
+
+        final List<Object> eventList = prosecutionCaseFile.receiveCCCase(prosecutionWithReferenceData, new ArrayList<>(), new ArrayList<>(),
+                referenceDataQueryService).toList();
+
+        final Optional<CcProsecutionRejected> ccProsecutionRejected = getFirstMatching(eventList, CcProsecutionRejected.class);
+        assertThat(ccProsecutionRejected.isPresent(), is(true));
+        assertThat(getFirstMatching(eventList, DefendantsParkedForSummonsApplicationApproval.class).isPresent(), is(false));
+        assertThat(getFirstMatching(eventList, CcCaseReceived.class).isPresent(), is(false));
+        assertThat(getFirstMatching(eventList, CcCaseReceivedWithWarnings.class).isPresent(), is(false));
+
+        final List<Problem> caseProblems = CIVIL == channel
+                ? ccProsecutionRejected.get().getCivilCaseErrors().get(0).getProblems()
+                : ccProsecutionRejected.get().getCaseErrors();
+        final List<Problem> duplicated = caseProblems.stream()
+                .filter(problem -> ProblemCode.DUPLICATED_PROSECUTION.name().equals(problem.getCode()))
+                .toList();
+        assertThat(duplicated, hasSize(1));
+        assertThat(duplicated.get(0).getValues().get(0).getKey(), is("prosecutorCaseReference"));
+        assertThat(duplicated.get(0).getValues().get(0).getValue(), is(PROSECUTOR_CASE_REFERENCE));
+    }
+
+    private static Stream<Arguments> singleCivilCasesCheckedAgainstProgression() {
+        return Stream.of(
+                Arguments.of(CIVIL, "S"),
+                Arguments.of(CIVIL, "O"),
+                Arguments.of(MCC, "O"),
+                Arguments.of(CPPI, "S"));
     }
 
     @Test

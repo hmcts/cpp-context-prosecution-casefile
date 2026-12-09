@@ -256,6 +256,12 @@ public class ProgressionStub {
         stubCaseExistByCaseUrnList(Collections.emptySet());
     }
 
+    /** Asserts that PCF never asked progression about {@code caseUrn} (e.g. SPI and non-civil cases are not looked up). */
+    public static void verifyCaseExistByCaseUrnListNotRequestedFor(final String caseUrn) {
+        verify(0, getRequestedFor(urlPathEqualTo(QUERY_SEARCH))
+                .withQueryParam("caseUrns", matching("(^|.*,)" + Pattern.quote(caseUrn.toUpperCase(Locale.ROOT)) + "(,.*|$)")));
+    }
+
     /** Asserts that PCF asked progression about {@code caseUrn}, upper-cased, in the comma-separated caseUrns parameter. */
     public static void verifyCaseExistByCaseUrnListRequestedFor(final String caseUrn) {
         verify(getRequestedFor(urlPathEqualTo(QUERY_SEARCH))

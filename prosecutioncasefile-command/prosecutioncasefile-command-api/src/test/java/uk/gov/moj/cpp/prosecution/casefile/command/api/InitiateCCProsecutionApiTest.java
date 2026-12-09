@@ -2,6 +2,8 @@ package uk.gov.moj.cpp.prosecution.casefile.command.api;
 
 import static java.time.LocalDate.now;
 import static java.util.Collections.singletonList;
+import static java.util.Objects.isNull;
+import static java.util.Objects.nonNull;
 import static java.util.UUID.randomUUID;
 import static org.codehaus.groovy.runtime.InvokerHelper.asList;
 import static org.hamcrest.CoreMatchers.is;
@@ -11,7 +13,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static uk.gov.justice.core.courts.IndicatedPleaValue.INDICATED_GUILTY;
 import static uk.gov.justice.core.courts.MigrationSourceSystem.migrationSourceSystem;
@@ -45,6 +50,7 @@ import uk.gov.justice.cps.prosecutioncasefile.InitialHearing;
 import uk.gov.justice.services.core.sender.Sender;
 import uk.gov.justice.services.messaging.Envelope;
 import uk.gov.moj.cpp.prosecution.casefile.command.api.service.CaseDetailsEnrichmentService;
+import uk.gov.moj.cpp.prosecution.casefile.command.api.service.ExistingCaseUrnService;
 import uk.gov.moj.cpp.prosecution.casefile.domain.ProsecutionWithReferenceData;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.Address;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.CaseDetails;
@@ -73,6 +79,7 @@ import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -154,6 +161,10 @@ public class InitiateCCProsecutionApiTest {
     private Instance<DefendantRefDataEnricher> defendantRefDataEnrichers;
     @Mock
     private CaseDetailsEnrichmentService caseDetailsEnrichmentService;
+    @Mock
+    private ExistingCaseUrnService existingCaseUrnService;
+    @Mock
+    private CaseDetails enrichedCaseDetails;
 
     private List<Defendant> defendantList = new ArrayList<>();
 
@@ -311,6 +322,71 @@ public class InitiateCCProsecutionApiTest {
         final Envelope<ProsecutionWithReferenceData> prosecutionWithReferenceDataEnvelope = envelopeArgumentCaptor.getValue();
         assertThat(prosecutionWithReferenceDataEnvelope.payload().getProsecution().getDefendants(), is(ImmutableList.of(defendantWithLocation)));
         assertThat(prosecutionWithReferenceDataEnvelope.payload().getExternalId(), nullValue());
+    }
+
+    @ParameterizedTest
+    @MethodSource("singleCivilCaseUrnLookups")
+    void shouldFlagSingleCivilCaseWhenProgressionReportsUrnAlreadyUsed(final Boolean isCivil, final Channel channel, final String initiationCode,
+                                                                      final String caseUrn, final Boolean urnReportedUsed, final Boolean expectedCaseUrnExistsInCp) {
+        when(initiateProsecution.getCaseDetails()).thenReturn(caseDetails);
+        when(initiateProsecution.getDefendants()).thenReturn(defendantList);
+        when(initiateProsecution.getChannel()).thenReturn(channel);
+        when(initiateProsecution.getIsCivil()).thenReturn(isCivil);
+        when(caseDetails.getProsecutor()).thenReturn(prosecutor);
+        when(prosecutor.getProsecutingAuthority()).thenReturn("OWTW");
+        // the lookup must use the enriched case details: only they carry the URN here
+        when(caseDetailsEnrichmentService.enrichCaseDetails(any(), any())).thenReturn(enrichedCaseDetails);
+        lenient().when(caseDetails.getInitiationCode()).thenReturn(initiationCode);
+        lenient().when(enrichedCaseDetails.getInitiationCode()).thenReturn(initiationCode);
+        lenient().when(enrichedCaseDetails.getProsecutorCaseReference()).thenReturn(caseUrn);
+        when(referenceDataQueryService.getProsecutorsByOuCode(any(), any())).thenReturn(new ProsecutorsReferenceData.Builder().withShortName("OWTW").build());
+        if (nonNull(urnReportedUsed)) {
+            when(existingCaseUrnService.findExistingCaseUrns(any(), eq(singletonList(caseUrn))))
+                    .thenReturn(urnReportedUsed ? Set.of(caseUrn.trim().toUpperCase()) : Set.of());
+        }
+
+        initiateCCProsecutionApi.initiateCCProsecution(envelope(initiateProsecution));
+
+        verify(sender).send(envelopeArgumentCaptor.capture());
+        assertThat(envelopeArgumentCaptor.getValue().payload().getCaseUrnExistsInCp(), is(expectedCaseUrnExistsInCp));
+        if (isNull(urnReportedUsed)) {
+            verifyNoInteractions(existingCaseUrnService);
+        }
+    }
+
+    private static Stream<Arguments> singleCivilCaseUrnLookups() {
+        // isCivil, channel, initiationCode, caseUrn, urnReportedUsed by progression (null = no lookup expected), expected caseUrnExistsInCp
+        return Stream.of(
+                Arguments.of(true, Channel.CIVIL, "S", " tfl4359536 ", true, true),
+                Arguments.of(true, Channel.CIVIL, "o", "TFL4359537", true, true),
+                Arguments.of(true, Channel.CIVIL, "S", "TFL4359538", false, null),
+                Arguments.of(true, Channel.MCC, "O", "MCC123", true, true),
+                Arguments.of(true, Channel.CPPI, "S", "CPPI123", true, true),
+                Arguments.of(true, Channel.SPI, "S", "SPI123", null, null),
+                Arguments.of(true, null, "S", "NOCHANNEL1", null, null),
+                Arguments.of(false, Channel.MCC, "O", "MCC124", null, null),
+                Arguments.of(null, Channel.CPPI, "S", "CPPI124", null, null),
+                Arguments.of(true, Channel.CIVIL, "C", "TFL4359539", null, null),
+                Arguments.of(true, Channel.CIVIL, "S", " ", null, null));
+    }
+
+    @Test
+    void shouldFailAndSendNothingWhenProgressionUrnLookupFailsForSingleCivilCase() {
+        when(initiateProsecution.getCaseDetails()).thenReturn(caseDetails);
+        when(initiateProsecution.getDefendants()).thenReturn(defendantList);
+        when(initiateProsecution.getChannel()).thenReturn(Channel.CIVIL);
+        when(initiateProsecution.getIsCivil()).thenReturn(true);
+        when(caseDetails.getProsecutor()).thenReturn(prosecutor);
+        when(prosecutor.getProsecutingAuthority()).thenReturn("OWTW");
+        when(caseDetailsEnrichmentService.enrichCaseDetails(any(), any())).thenReturn(caseDetails);
+        when(caseDetails.getInitiationCode()).thenReturn("S");
+        when(caseDetails.getProsecutorCaseReference()).thenReturn("TFL4359536");
+        when(referenceDataQueryService.getProsecutorsByOuCode(any(), any())).thenReturn(new ProsecutorsReferenceData.Builder().withShortName("OWTW").build());
+        when(existingCaseUrnService.findExistingCaseUrns(any(), any())).thenThrow(new IllegalStateException("progression unavailable"));
+
+        final Envelope<InitiateProsecution> envelope = envelope(initiateProsecution);
+        assertThrows(IllegalStateException.class, () -> initiateCCProsecutionApi.initiateCCProsecution(envelope));
+        verifyNoInteractions(sender);
     }
 
     @Test

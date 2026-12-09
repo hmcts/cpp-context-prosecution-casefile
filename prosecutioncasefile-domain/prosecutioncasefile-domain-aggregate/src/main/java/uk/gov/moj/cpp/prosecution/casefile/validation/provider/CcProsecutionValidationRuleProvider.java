@@ -376,7 +376,8 @@ public class CcProsecutionValidationRuleProvider {
         return unmodifiableList(asList(
                 new CaseInitiationValidationRule(),
                 new CaseMarkersValidationAndEnricherRule(),
-                new ProsecutorReferenceDataValidationRule()
+                new ProsecutorReferenceDataValidationRule(),
+                new CaseUrnAlreadyExistsValidationRule()
         ));
     }
 

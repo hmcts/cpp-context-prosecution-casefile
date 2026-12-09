@@ -1,6 +1,7 @@
 package uk.gov.moj.cpp.prosecution.casefile.command.api;
 
 import static java.time.LocalDate.now;
+import static java.util.Collections.singletonList;
 import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
 import static org.apache.commons.lang3.StringUtils.isBlank;
@@ -29,6 +30,7 @@ import uk.gov.justice.services.core.sender.Sender;
 import uk.gov.justice.services.messaging.Envelope;
 import uk.gov.justice.services.messaging.Metadata;
 import uk.gov.moj.cpp.prosecution.casefile.command.api.service.CaseDetailsEnrichmentService;
+import uk.gov.moj.cpp.prosecution.casefile.command.api.service.ExistingCaseUrnService;
 import uk.gov.moj.cpp.prosecution.casefile.domain.ProsecutionWithReferenceData;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.Channel;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.Defendant;
@@ -46,9 +48,12 @@ import uk.gov.moj.cps.prosecutioncasefile.command.api.InitiateProsecution;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 import javax.inject.Inject;
 
@@ -63,6 +68,9 @@ public class InitiateCCProsecutionApi {
     public static final String WEEK_COMMENCING_MUST_BE_PROVIDED = "Week commencing must be provided";
     public static final String EARLIEST_START_DATE_MUST_BE_FUTURE_DATE = "Earliest start date must be future date";
     public static final String EARLIEST_START_DATE_MUST_BE_PROVIDED = "Earliest start date must be provided";
+    private static final String INITIATION_CODE_SUMMONS = "S";
+    private static final String INITIATION_CODE_OTHER = "O";
+    private static final Set<Channel> CHANNELS_CHECKED_FOR_EXISTING_CASE_URN = EnumSet.of(Channel.CIVIL, Channel.MCC, Channel.CPPI);
 
     @Inject
     private Sender sender;
@@ -72,6 +80,9 @@ public class InitiateCCProsecutionApi {
 
     @Inject
     private CaseDetailsEnrichmentService caseDetailsEnrichmentService;
+
+    @Inject
+    private ExistingCaseUrnService existingCaseUrnService;
 
     public static final String SOW_REF_VALUE = "MoJ";
 
@@ -133,6 +144,7 @@ public class InitiateCCProsecutionApi {
 
         final ProsecutionWithReferenceData prosecutionWithReferenceData = new ProsecutionWithReferenceData(ccProsecution);
         prosecutionWithReferenceData.setExternalId(initiateProsecution.getExternalId());
+        flagCivilCaseWhoseUrnIsAlreadyUsedInCp(envelope.metadata(), prosecutionWithReferenceData);
 
         final Metadata metadata = metadataFrom(envelope.metadata())
                 .withName("prosecutioncasefile.command.initiate-cc-prosecution-with-reference-data")
@@ -140,6 +152,32 @@ public class InitiateCCProsecutionApi {
         sender.send(envelopeFrom(metadata, prosecutionWithReferenceData));
     }
 
+
+    /**
+     * Spec 002 Part D: for a single civil case on CIVIL, MCC or CPPI with initiation code S or O, sets caseUrnExistsInCp
+     * to TRUE when progression reports the (enriched) prosecutorCaseReference as already used by an existing case, so
+     * CaseUrnAlreadyExistsValidationRule rejects it in the aggregate. Only ever sets TRUE. SPI and non-civil cases are
+     * never looked up. A progression failure propagates and nothing is sent: the request fails, so staging-civil and
+     * CPPI (which call from their own event processors) retry, and an MCC user sees an error.
+     */
+    private void flagCivilCaseWhoseUrnIsAlreadyUsedInCp(final Metadata metadata, final ProsecutionWithReferenceData prosecutionWithReferenceData) {
+        final Prosecution prosecution = prosecutionWithReferenceData.getProsecution();
+        if (!Boolean.TRUE.equals(prosecution.getIsCivil()) || !CHANNELS_CHECKED_FOR_EXISTING_CASE_URN.contains(prosecution.getChannel())) {
+            return;
+        }
+        final String initiationCode = prosecution.getCaseDetails().getInitiationCode();
+        if (!INITIATION_CODE_SUMMONS.equalsIgnoreCase(initiationCode) && !INITIATION_CODE_OTHER.equalsIgnoreCase(initiationCode)) {
+            return;
+        }
+        final String caseUrn = prosecution.getCaseDetails().getProsecutorCaseReference();
+        if (isBlank(caseUrn)) {
+            return;
+        }
+        final Set<String> usedCaseUrns = existingCaseUrnService.findExistingCaseUrns(metadata, singletonList(caseUrn));
+        if (usedCaseUrns.contains(caseUrn.trim().toUpperCase(Locale.ROOT))) {
+            prosecutionWithReferenceData.setCaseUrnExistsInCp(Boolean.TRUE);
+        }
+    }
 
     private List<Defendant> enrichDefendants(final Envelope<InitiateProsecution> envelope) {
         final String prosecutionAuthority = getProsecutionAuthorityShortName(envelope);

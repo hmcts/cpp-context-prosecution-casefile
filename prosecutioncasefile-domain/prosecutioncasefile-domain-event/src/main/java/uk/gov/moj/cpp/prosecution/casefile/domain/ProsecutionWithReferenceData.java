@@ -33,6 +33,16 @@ public class ProsecutionWithReferenceData {
         this.externalId = externalId;
     }
 
+    /**
+     * A copy holding the given prosecution and every other field of this one (reference data, external id,
+     * caseUrnExistsInCp). Use it whenever the prosecution is rebuilt, so no field is dropped on the way to validation.
+     */
+    public ProsecutionWithReferenceData withProsecution(final Prosecution updatedProsecution) {
+        final ProsecutionWithReferenceData copy = new ProsecutionWithReferenceData(updatedProsecution, this.referenceDataVO, this.externalId);
+        copy.setCaseUrnExistsInCp(this.caseUrnExistsInCp);
+        return copy;
+    }
+
     public Prosecution getProsecution() {
         return prosecution;
     }
@@ -54,8 +64,9 @@ public class ProsecutionWithReferenceData {
     }
 
     /**
-     * TRUE when the case URN is already used in Common Platform (copied from GroupProsecutionWithReferenceData);
-     * null on every other path. Read by CaseUrnAlreadyExistsValidationRule.
+     * TRUE when the case URN is already used in Common Platform: copied from GroupProsecutionWithReferenceData on the
+     * group path, or set by InitiateCCProsecutionApi for a single civil case (CIVIL, MCC, CPPI; S or O). null
+     * otherwise. Read by CaseUrnAlreadyExistsValidationRule.
      */
     public Boolean getCaseUrnExistsInCp() {
         return caseUrnExistsInCp;

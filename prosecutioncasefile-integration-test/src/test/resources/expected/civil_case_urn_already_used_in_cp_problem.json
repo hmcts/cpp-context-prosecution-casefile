@@ -1,0 +1,16 @@
+[
+  {
+    "prosecutorCaseReference": "CASE-URN",
+    "problems": [
+      {
+        "code": "DUPLICATED_PROSECUTION",
+        "values": [
+          {
+            "key": "prosecutorCaseReference",
+            "value": "CASE-URN"
+          }
+        ]
+      }
+    ]
+  }
+]

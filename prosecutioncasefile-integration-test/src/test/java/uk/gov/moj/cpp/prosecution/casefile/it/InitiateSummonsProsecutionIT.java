@@ -14,6 +14,8 @@ import static uk.gov.moj.cpp.prosecution.casefile.json.schemas.Channel.CIVIL;
 import static uk.gov.moj.cpp.prosecution.casefile.json.schemas.Channel.CPPI;
 import static uk.gov.moj.cpp.prosecution.casefile.json.schemas.Channel.MCC;
 import static uk.gov.moj.cpp.prosecution.casefile.json.schemas.Channel.SPI;
+import static uk.gov.moj.cpp.prosecution.casefile.stub.ProgressionStub.verifyCaseExistByCaseUrnListNotRequestedFor;
+import static uk.gov.moj.cpp.prosecution.casefile.stub.ProgressionStub.verifyCaseExistByCaseUrnListRequestedFor;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataOffencesStub.stubOffencesForOffenceCodeForGroupCases;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataStub.stubGetOrganisationUnits;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.TestUtils.readFile;
@@ -76,6 +78,8 @@ class InitiateSummonsProsecutionIT extends BaseIT {
     void shouldRejectNewSummonsApplicationAsDuplicateUrnWhenEarlierApplicationWasRejectedForSameCaseReceivedViaCPPIChannel() {
         final InitiateCCProsecutionHelper helper = new InitiateCCProsecutionHelper();
         helper.initiateSummonsCaseForChannelAndVerifyApplicationCreatedInstead(CPPI, COMMAND_PAYLOAD_FOR_INITIATE_SUMMONS_FOR_MCC_OR_CPPI, EXPECTED_INITIATE_SUMMONS_APPLICATION_FOR_MCC_OR_CPPI);
+        // spec 002 Part D: a single civil case on CPPI is looked up in progression
+        verifyCaseExistByCaseUrnListRequestedFor(helper.getCaseUrn());
 
         helper.whenSummonsApplicationIsRejectedForDefendants();
 
@@ -92,6 +96,8 @@ class InitiateSummonsProsecutionIT extends BaseIT {
         final InitiateCCProsecutionHelper helper = new InitiateCCProsecutionHelper();
         helper.initiateSummonsCaseForChannelAndVerifyApplicationCreatedInstead(MCC, COMMAND_PAYLOAD_FOR_INITIATE_SUMMONS_FOR_MCC_OR_CPPI, EXPECTED_INITIATE_SUMMONS_APPLICATION_FOR_MCC_OR_CPPI);
         helper.verifyPublicEventRaisedForManualCaseReceivedForMCCChannel();
+        // spec 002 Part D: a single civil case on MCC is looked up in progression
+        verifyCaseExistByCaseUrnListRequestedFor(helper.getCaseUrn());
 
         helper.whenSummonsApplicationIsRejectedForDefendants();
 
@@ -113,6 +119,8 @@ class InitiateSummonsProsecutionIT extends BaseIT {
         helper.whenInitiateSummonsCaseIsRaisedByChannel(SPI, COMMAND_PAYLOAD_FOR_SUBSEQUENT_INITIATE_SUMMONS_FOR_SPI);
 
         helper.thenCaseShouldBeRejectedAsDuplicateUrnByChannel(SPI);
+        // spec 002 Part D excludes SPI: its civil cases are never looked up in progression
+        verifyCaseExistByCaseUrnListNotRequestedFor(helper.getCaseUrn());
     }
 
     @Test

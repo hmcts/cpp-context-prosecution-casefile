@@ -25,6 +25,7 @@ import uk.gov.moj.cpp.prosecution.casefile.helper.ResolveCaseErrorsHelper;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static com.jayway.jsonpath.matchers.JsonPathMatchers.withJsonPath;
@@ -66,6 +67,9 @@ import static uk.gov.moj.cpp.prosecution.casefile.helper.ValidationErrorHelper.q
 import static uk.gov.moj.cpp.prosecution.casefile.helper.ValidationErrorHelper.queryAndVerifyCaseErrorsForDefendants;
 import static uk.gov.moj.cpp.prosecution.casefile.helper.ValidationErrorHelper.queryAndVerifyCasesAreEmptyCollection;
 import static uk.gov.moj.cpp.prosecution.casefile.helper.ValidationErrorHelper.replaceExpectedValues;
+import static uk.gov.moj.cpp.prosecution.casefile.stub.ProgressionStub.stubCaseExistByCaseUrnList;
+import static uk.gov.moj.cpp.prosecution.casefile.stub.ProgressionStub.stubCaseExistByCaseUrnListNoneUsed;
+import static uk.gov.moj.cpp.prosecution.casefile.stub.ProgressionStub.verifyCaseExistByCaseUrnListRequestedFor;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataOffencesStub.stubOffencesForGenericOffence;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataOffencesStub.stubOffencesForOffenceCode;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataOffencesStub.stubOffencesForOffenceCodeForGroupCases;
@@ -773,13 +777,40 @@ class ValidationErrorIT extends BaseIT {
         resolveCaseErrorsHelper.initiateCCProsecution(ccPayLoad);
         final Optional<JsonEnvelope> firstSubmissionEvent = initiateCCProsecutionHelper.retrieveEvent(EVENT_SELECTOR_CC_PROSECUTION_RECEIVED);
         assertThat(firstSubmissionEvent.isPresent(), is(true));
-        resolveCaseErrorsHelper.initiateCCProsecution(ccPayLoad);
-        final Optional<JsonEnvelope> privateEvent = initiateCCProsecutionHelper.retrieveEvent(EVENT_SELECTOR_CC_PROSECUTION_REJECTED);
-        assertThat(privateEvent.isPresent(), is(true));
-        assertCivilCaseErrorsExpected("expected/civil_case_duplicated_prosecution_problem.json", privateEvent.get(), caseUrn);
+        // spec 002 Part D: a single civil case's URN is looked up in progression
+        verifyCaseExistByCaseUrnListRequestedFor(caseUrn);
 
-        final JsonEnvelope publicEvent = initiateCCProsecutionHelper.thenPublicCivilProsecutionRejectedEventShouldBeRaised(caseId);
-        assertPublicCivilCaseErrorsExpected("expected/civil_case_duplicated_prosecution_problem.json", publicEvent, caseUrn);
+        // progression now holds the case too: the resubmission still carries one DUPLICATED_PROSECUTION, the guard's "urn" one (D3, O5)
+        stubCaseExistByCaseUrnList(Set.of(caseUrn));
+        try {
+            resolveCaseErrorsHelper.initiateCCProsecution(ccPayLoad);
+            final Optional<JsonEnvelope> privateEvent = initiateCCProsecutionHelper.retrieveEvent(EVENT_SELECTOR_CC_PROSECUTION_REJECTED);
+            assertThat(privateEvent.isPresent(), is(true));
+            assertCivilCaseErrorsExpected("expected/civil_case_duplicated_prosecution_problem.json", privateEvent.get(), caseUrn);
+
+            final JsonEnvelope publicEvent = initiateCCProsecutionHelper.thenPublicCivilProsecutionRejectedEventShouldBeRaised(caseId);
+            assertPublicCivilCaseErrorsExpected("expected/civil_case_duplicated_prosecution_problem.json", publicEvent, caseUrn);
+
+            // a new case (fresh stream) reusing the URN is rejected by the progression lookup alone (Part D)
+            final UUID newCaseId = randomUUID();
+            resolveCaseErrorsHelper.initiateCCProsecution(replaceValues(staticPayLoad, newCaseId.toString()));
+            final Optional<JsonEnvelope> newCaseRejected = initiateCCProsecutionHelper.retrieveEvent(EVENT_SELECTOR_CC_PROSECUTION_REJECTED);
+            assertThat(newCaseRejected.isPresent(), is(true));
+            assertCivilCaseErrorsExpected("expected/civil_case_urn_already_used_in_cp_problem.json", newCaseRejected.get(), caseUrn);
+
+            final JsonEnvelope newCasePublicEvent = initiateCCProsecutionHelper.thenPublicCivilProsecutionRejectedEventShouldBeRaised(newCaseId);
+            assertPublicCivilCaseErrorsExpected("expected/civil_case_urn_already_used_in_cp_problem.json", newCasePublicEvent, caseUrn);
+
+            // the same lookup applies to a civil case on MCC; its rejection carries the problem in flat caseErrors
+            final String mccPayLoad = replaceValues(staticPayLoad, randomUUID().toString()).replace("\"channel\": \"CIVIL\"", "\"channel\": \"MCC\"");
+            resolveCaseErrorsHelper.initiateCCProsecution(mccPayLoad);
+            final Optional<JsonEnvelope> mccCaseRejected = initiateCCProsecutionHelper.retrieveEvent(EVENT_SELECTOR_CC_PROSECUTION_REJECTED);
+            assertThat(mccCaseRejected.isPresent(), is(true));
+            final String mccCaseErrors = mccCaseRejected.get().payloadAsJsonObject().getJsonArray("caseErrors").toString();
+            assertThat(mccCaseErrors, allOf(CoreMatchers.containsString("DUPLICATED_PROSECUTION"), CoreMatchers.containsString("prosecutorCaseReference")));
+        } finally {
+            stubCaseExistByCaseUrnListNoneUsed();
+        }
     }
 
     @Test

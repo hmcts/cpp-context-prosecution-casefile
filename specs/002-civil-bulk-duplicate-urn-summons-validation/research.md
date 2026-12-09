@@ -198,6 +198,8 @@ Each item gives the decision, the rationale, and the alternatives considered.
 
 Part D closes the "other channel" row by running the Part A lookup. The last two rows stay open.
 
+**Scope update 2026-12-09 (O4)**: the same gap exists for civil cases on MCC and CPPI, and for civil non-summons (`O`; civil uses `O`, not `C`). The user chose to cover `isCivil` on CIVIL, MCC and CPPI for `S` and `O`, and to leave SPI unchanged. Checked consequences: (1) `GroupProsecutionReceiver` shares `getCaseValidationRulesForCivil`, so adding the rule to the `O` list (D7) reaches group `O`, but the group API sets the flag only for `S`, so it stays a no-op there. (2) MCC/CPPI follow-up messages for the same URN are already rejected by the aggregate guard (`InitiateSummonsProsecutionIT` asserts this), so Part D only adds a second problem, which D3 removes. (3) MCC/CPPI rejections use `caseErrors`, CIVIL uses `civilCaseErrors`. (4) Error correction (`receiveCCCase(..., true)`) only serves SPI's failed-validation cases, so excluding SPI leaves no correction-path gap.
+
 ## R19. The flag would be dropped inside the aggregate (2026-12-07, Part D)
 
 `receiveCCCase` does not validate the `ProsecutionWithReferenceData` it was given. It validates a rebuilt one:
@@ -211,6 +213,20 @@ None copies `caseUrnExistsInCp`, so a flag set by the command API would never re
 **Event payloads**: `ProsecutionWithReferenceData` is embedded in `CcCaseReceived`, `CcCaseReceivedWithWarnings` and `DefendantsParkedForSummonsApplicationApproval`. Because the flag is only ever `TRUE` when the rule rejects, accepted events never carry it (the R7 invariant). `CcProsecutionRejected` embeds only `prosecution`, not the wrapper.
 
 **ITs**: the group ITs install `ProgressionStub.stubCaseExistByCaseUrnListNoneUsed()` per test (`InitiateGroupProsecutionIT` `@BeforeEach`); it is not a global WireMock mapping. Single-civil-summons ITs (`InitiateCCProsecutionIT`, `InitiateSummonsProsecutionIT`, `ValidationErrorIT`, `CpsServeMaterialIT` reference the CC helper and civil payloads) will need it once D1 lands.
+
+## R21. Who reads the `DUPLICATED_PROSECUTION` problem key (2026-12-09, Part D, O5)
+
+The key depends on the check, not the channel. The guard in `ProsecutionCaseFile.receiveCCCase` raises `newProblem(DUPLICATED_PROSECUTION, "urn", urn)`, i.e. `ProblemValue(null, "urn", <urn>)`. `CaseUrnAlreadyExistsValidationRule.duplicatedProsecution` raises `ProblemValue(<urn>, "prosecutorCaseReference", <urn>)`. The channel only picks the container: `civilCaseErrors` (CIVIL, via `toCivilCaseErrors`, which leaves problems as they are) or `caseErrors` (MCC, CPPI). `ProsecutionRejectedProcessor` then picks the public event:
+
+| Channel | Public event | Consumer | Reads the key? |
+|---|---|---|---|
+| CIVIL | `public.prosecutioncasefile.civil-prosecution-rejected` | staging-prosecutors-civil `ProsecutionEventProcessor.handleCivilProsecutionRejected` stores the problems unchanged; `SubmissionErrorDetailsCsvBuilder` writes them to the error CSV | Display only: the key is the CSV field column. For complaints-file uploads `ProsecutionCaseFileFieldToCsvColumn` maps `prosecutorCaseReference` → URN column; `urn` has no mapping and is printed raw |
+| MCC | `public.prosecutioncasefile.manual-case-received` (with errors) | `cpp-ui-prosecution-casefile` and `cpp-ui-prosecutor` `manual-case-details.effects.ts`; notification forwards it | No: `errors.some(e => e.code === 'DUPLICATED_PROSECUTION')` |
+| CPPI | `public.prosecutioncasefile.prosecution-rejected` | staging-prosecutors `ProsecutionRejectedProcessor` → `ProsecutionRejectedToRejectSubmissionConverter` | Passed through unchanged to the CPPI submission rejection (external prosecutor system; its use of the key is not visible) |
+
+staging-prosecutors-civil findings verified on `team/civil-bulk` (`fa248202`).
+
+Conclusion (O5): change no key. Keeping the guard's problem when both fire leaves every repeat-submission rejection unchanged, which matters most for CPPI's external consumers.
 
 ## R20. Self-defined ethnicity rules are not run for civil bulk summons (2026-12-08, Part E)
 

@@ -96,7 +96,26 @@ class ProsecutionCaseToRecordMigratedCaseConverterTest {
         assertThat(recordMigratedCase.getCaseId(), is(caseId));
         assertThat(recordMigratedCase.getMigrationSourceSystemName(), is("LIBRA"));
         assertThat(recordMigratedCase.getMigrationSourceSystemCaseIdentifier(), is(nullValue()));
+        assertThat(recordMigratedCase.getInitiationCode(), is(nullValue()));
         assertThat(recordMigratedCase.getDefendants().get(0).getId(), is(defendantId));
+    }
+
+    @Test
+    void convert_caseWithInitiationCode_should_mapInitiationCode() {
+        final JsonObject prosecutionCase = createObjectBuilder()
+                .add("id", randomUUID().toString())
+                .add("initiationCode", "J")
+                .add("prosecutionCaseIdentifier", createObjectBuilder()
+                        .add("prosecutionAuthorityId", randomUUID().toString())
+                        .add("prosecutionAuthorityCode", "CPS")
+                        .add("prosecutionAuthorityReference", "TEST-REF-1"))
+                .add("defendants", createArrayBuilder().add(createObjectBuilder()
+                        .add("id", defendantId.toString())))
+                .add("migrationSourceSystem", createObjectBuilder()
+                        .add("migrationSourceSystemName", "LIBRA"))
+                .build();
+
+        assertThat(converter.convert(prosecutionCase).getInitiationCode(), is("J"));
     }
 
     private MigratedCaseDefendant convertSingle(final JsonObjectBuilder defendant) {

@@ -27,6 +27,7 @@ public class ProsecutionCaseToRecordMigratedCaseConverter implements Converter<J
                 .withProsecutionCaseReference(prosecutionCaseReference(prosecutionCase.getJsonObject("prosecutionCaseIdentifier")))
                 .withMigrationSourceSystemName(migrationSourceSystem.getString("migrationSourceSystemName"))
                 .withMigrationSourceSystemCaseIdentifier(migrationSourceSystem.getString("migrationSourceSystemCaseIdentifier", null))
+                .withInitiationCode(prosecutionCase.getString("initiationCode", null))
                 .withDefendants(defendants(prosecutionCase))
                 .build();
     }

@@ -21,6 +21,7 @@ public class RecordMigratedCaseHandler extends BaseProsecutionCaseFileHandler {
                         payload.getProsecutionCaseReference(),
                         payload.getMigrationSourceSystemName(),
                         payload.getMigrationSourceSystemCaseIdentifier(),
+                        payload.getInitiationCode(),
                         payload.getDefendants()));
     }
 }

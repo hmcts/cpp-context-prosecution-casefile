@@ -135,6 +135,7 @@ import uk.gov.moj.cpp.prosecution.casefile.json.schemas.DefendantProblem;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.DefendantSubject;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.DocumentTypeAccessReferenceData;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.Material;
+import uk.gov.moj.cpp.prosecution.casefile.json.schemas.MigratedCaseDefendant;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.MojOffences;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.Offence;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.OrganisationUnitReferenceData;
@@ -1357,6 +1358,109 @@ public class ProsecutionCaseFileTest {
         final Stream<Object> objectStream = prosecutionCaseFile.receiveCCCase(subsequentReferenceData, new ArrayList<>(), new ArrayList<>(), referenceDataQueryService);
         final List<Object> eventList = objectStream.toList();
         assertThat(eventList.get(0), is(instanceOf(DefendantValidationFailed.class)));
+    }
+
+    @Test
+    public void shouldAddSpiDefendantToMigratedLibraCase() {
+        recordMigratedLibraCase("C", migratedDefendant(DEFENDANT_ID, PROSECUTOR_DEFENDANT_REFERENCE_ONE, FORENAME, SURNAME));
+
+        final List<Object> eventList = receiveSpiMessage("C",
+                buildDefendant(SECOND_FORENAME, SECOND_SURNAME, SECOND_BIRTH_DATE, SECOND_DEFENDANT_ID, PROSECUTOR_DEFENDANT_REFERENCE_TWO));
+
+        final ProsecutionDefendantsAdded defendantsAdded = getFirstMatching(eventList, ProsecutionDefendantsAdded.class).orElseThrow();
+        assertThat(defendantsAdded.getCaseId(), is(CASE_ID));
+        assertThat(defendantsAdded.getChannel(), is(SPI));
+        assertThat(defendantsAdded.getDefendants(), hasSize(1));
+        assertThat(defendantsAdded.getDefendants().get(0).getId(), is(SECOND_DEFENDANT_ID));
+    }
+
+    @Test
+    public void shouldAddSeveralSpiDefendantsToMigratedLibraCaseWithSeveralDefendants() {
+        recordMigratedLibraCase("C",
+                migratedDefendant(DEFENDANT_ID, PROSECUTOR_DEFENDANT_REFERENCE_ONE, FORENAME, SURNAME),
+                migratedDefendant(SECOND_DEFENDANT_ID, PROSECUTOR_DEFENDANT_REFERENCE_TWO, SECOND_FORENAME, SECOND_SURNAME));
+
+        final List<Object> eventList = receiveSpiMessage("C",
+                buildDefendant(THIRD_FORENAME, THIRD_SURNAME, THIRD_BIRTH_DATE, THIRD_DEFENDANT_ID, PROSECUTOR_DEFENDANT_REFERENCE_THREE),
+                buildDefendant("Ann", FOURTH_SURNAME, BIRTH_DATE, FOURTH_DEFENDANT_ID, "DEFENDANT_REFERENCE_FOUR"));
+
+        final ProsecutionDefendantsAdded defendantsAdded = getFirstMatching(eventList, ProsecutionDefendantsAdded.class).orElseThrow();
+        assertThat(defendantsAdded.getChannel(), is(SPI));
+        assertThat(defendantsAdded.getDefendants().stream().map(uk.gov.moj.cpp.prosecution.casefile.json.schemas.Defendant::getId).toList(), is(of(THIRD_DEFENDANT_ID, FOURTH_DEFENDANT_ID)));
+    }
+
+    @Test
+    public void shouldNotAddMigratedDefendantResentBySpi() {
+        recordMigratedLibraCase("C", migratedDefendant(DEFENDANT_ID, PROSECUTOR_DEFENDANT_REFERENCE_ONE, FORENAME, SURNAME));
+
+        final List<Object> eventList = receiveSpiMessage("C",
+                buildDefendant(FORENAME, SURNAME, BIRTH_DATE, THIRD_DEFENDANT_ID, PROSECUTOR_DEFENDANT_REFERENCE_ONE),
+                buildDefendant(SECOND_FORENAME, SECOND_SURNAME, SECOND_BIRTH_DATE, SECOND_DEFENDANT_ID, PROSECUTOR_DEFENDANT_REFERENCE_TWO));
+
+        final CaseReceivedWithDuplicateDefendants duplicates = getFirstMatching(eventList, CaseReceivedWithDuplicateDefendants.class).orElseThrow();
+        assertThat(duplicates.getDefendants().stream().map(uk.gov.moj.cpp.prosecution.casefile.json.schemas.Defendant::getId).toList(), is(of(THIRD_DEFENDANT_ID)));
+        final ProsecutionDefendantsAdded defendantsAdded = getFirstMatching(eventList, ProsecutionDefendantsAdded.class).orElseThrow();
+        assertThat(defendantsAdded.getDefendants().stream().map(uk.gov.moj.cpp.prosecution.casefile.json.schemas.Defendant::getId).toList(), is(of(SECOND_DEFENDANT_ID)));
+    }
+
+    @Test
+    public void shouldNotAddInvalidSpiDefendantToMigratedLibraCase() {
+        recordMigratedLibraCase("C", migratedDefendant(SECOND_DEFENDANT_ID, PROSECUTOR_DEFENDANT_REFERENCE_ONE, SECOND_FORENAME, SECOND_SURNAME));
+
+        final List<Object> eventList = receiveSpiMessage("C",
+                buildDefendantWithOffence(of(2018, 3, 2), now().plusYears(1), PROSECUTOR_DEFENDANT_REFERENCE_TWO),
+                buildDefendant(THIRD_FORENAME, THIRD_SURNAME, THIRD_BIRTH_DATE, THIRD_DEFENDANT_ID, PROSECUTOR_DEFENDANT_REFERENCE_THREE));
+
+        assertThat(getFirstMatching(eventList, DefendantValidationFailed.class).isPresent(), is(true));
+        final ProsecutionDefendantsAdded defendantsAdded = getFirstMatching(eventList, ProsecutionDefendantsAdded.class).orElseThrow();
+        assertThat(defendantsAdded.getDefendants().stream().map(uk.gov.moj.cpp.prosecution.casefile.json.schemas.Defendant::getId).toList(), is(of(THIRD_DEFENDANT_ID)));
+    }
+
+    @Test
+    public void shouldAddSpiDefendantToMigratedLibraCaseRecordedWithoutInitiationCode() {
+        recordMigratedLibraCase(null, migratedDefendant(DEFENDANT_ID, PROSECUTOR_DEFENDANT_REFERENCE_ONE, FORENAME, SURNAME));
+
+        final List<Object> eventList = receiveSpiMessage("C",
+                buildDefendant(SECOND_FORENAME, SECOND_SURNAME, SECOND_BIRTH_DATE, SECOND_DEFENDANT_ID, PROSECUTOR_DEFENDANT_REFERENCE_TWO));
+
+        final ProsecutionDefendantsAdded defendantsAdded = getFirstMatching(eventList, ProsecutionDefendantsAdded.class).orElseThrow();
+        assertThat(defendantsAdded.getDefendants().get(0).getId(), is(SECOND_DEFENDANT_ID));
+    }
+
+    @Test
+    public void shouldRejectSpiUpdateWithDifferentSjpInitiationCodeOnMigratedLibraCase() {
+        recordMigratedLibraCase("J", migratedDefendant(DEFENDANT_ID, PROSECUTOR_DEFENDANT_REFERENCE_ONE, FORENAME, SURNAME));
+
+        final List<Object> eventList = receiveSpiMessage("C",
+                buildDefendant(SECOND_FORENAME, SECOND_SURNAME, SECOND_BIRTH_DATE, SECOND_DEFENDANT_ID, PROSECUTOR_DEFENDANT_REFERENCE_TWO));
+
+        assertThat(eventList, hasSize(1));
+        assertThat(eventList.get(0), is(instanceOf(ProsecutionCaseUnsupported.class)));
+    }
+
+    private void recordMigratedLibraCase(final String initiationCode, final MigratedCaseDefendant... defendants) {
+        prosecutionCaseFile.apply(MigratedCaseRecorded.migratedCaseRecorded()
+                .withCaseId(CASE_ID)
+                .withProsecutionCaseReference(PROSECUTOR_CASE_REFERENCE)
+                .withMigrationSourceSystemName("LIBRA")
+                .withInitiationCode(initiationCode)
+                .withDefendants(asList(defendants))
+                .build());
+    }
+
+    private static MigratedCaseDefendant migratedDefendant(final String id, final String prosecutorDefendantReference,
+                                                           final String firstName, final String lastName) {
+        return MigratedCaseDefendant.migratedCaseDefendant()
+                .withId(UUID.fromString(id))
+                .withProsecutorDefendantReference(prosecutorDefendantReference)
+                .withFirstName(firstName)
+                .withLastName(lastName)
+                .build();
+    }
+
+    private List<Object> receiveSpiMessage(final String initiationCode, final uk.gov.moj.cpp.prosecution.casefile.json.schemas.Defendant... defendants) {
+        return prosecutionCaseFile.receiveCCCase(getProsecutionWithReferenceData(asList(defendants), SPI, initiationCode),
+                new ArrayList<>(), new ArrayList<>(), referenceDataQueryService).toList();
     }
 
     @MethodSource("nonSpiChannels")

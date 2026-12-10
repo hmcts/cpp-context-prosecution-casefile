@@ -3,6 +3,7 @@
   "prosecutionCaseReference": "20GD0001234",
   "migrationSourceSystemName": "LIBRA",
   "migrationSourceSystemCaseIdentifier": "LIB-100002",
+  "initiationCode": "C",
   "defendants": [
     {
       "id": "2e9b2e31-a41f-4f8e-8e34-507237e4f4cf",

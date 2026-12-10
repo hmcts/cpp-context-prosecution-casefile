@@ -3,13 +3,30 @@
   "prosecutionCaseReference": "TFL12345",
   "migrationSourceSystemName": "LIBRA",
   "migrationSourceSystemCaseIdentifier": "LEGACY-0001",
+  "initiationCode": "C",
+  "originatingOrganisation": "G01FT01AB",
+  "prosecutor": {
+    "prosecutingAuthority": "TFL",
+    "prosecutionAuthorityId": "cf73207f-3ced-488a-82a0-3fba79c2ce85"
+  },
   "defendants": [
     {
       "id": "e1d32d9d-29ec-4934-a932-22a50f223966",
       "prosecutorDefendantReference": "DEFENDANT_REFERENCE1",
       "asn": "ASN0000000000000001",
       "firstName": "John",
-      "lastName": "Smith"
+      "lastName": "Smith",
+      "dateOfBirth": "1980-05-17",
+      "offences": [
+        {
+          "offenceId": "7a2c1f0e-5b6d-4c3e-9f8a-1b2c3d4e5f60",
+          "offenceCode": "TFL001",
+          "offenceSequenceNumber": 1,
+          "offenceWording": "No Travel Card",
+          "offenceCommittedDate": "2018-01-01",
+          "chargeDate": "2018-01-02"
+        }
+      ]
     },
     {
       "id": "3e0d7c46-1c55-4a3f-9f47-5b1d0c9d2a11",

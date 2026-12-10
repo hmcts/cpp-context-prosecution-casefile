@@ -1,0 +1,30 @@
+{
+  "$schema": "http://json-schema.org/draft-04/schema#",
+  "id": "http://cpp.moj.gov.uk/prosecution/casefile/json/schemas/migrated-case-offence.json",
+  "type": "object",
+  "description": "Offence of a migrated case defendant, as held by progression",
+  "properties": {
+    "offenceId": {
+      "$ref": "http://justice.gov.uk/domain/core/common/definitions.json#/definitions/uuid"
+    },
+    "offenceCode": {
+      "type": "string"
+    },
+    "offenceSequenceNumber": {
+      "type": "integer"
+    },
+    "offenceWording": {
+      "type": "string"
+    },
+    "offenceCommittedDate": {
+      "$ref": "http://justice.gov.uk/domain/core/common/definitions.json#/definitions/date"
+    },
+    "chargeDate": {
+      "$ref": "http://justice.gov.uk/domain/core/common/definitions.json#/definitions/date"
+    }
+  },
+  "required": [
+    "offenceId"
+  ],
+  "additionalProperties": false
+}

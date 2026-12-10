@@ -41,6 +41,8 @@ import static uk.gov.moj.cpp.prosecution.casefile.ValidationHelper.buildCaseVali
 import static uk.gov.moj.cpp.prosecution.casefile.domain.DomainConstants.PROBLEM_CODE_DOCUMENT_NOT_MATCHED;
 import static uk.gov.moj.cpp.prosecution.casefile.domain.DomainConstants.SOURCE_CPS_FOR_PUBLIC_EVENTS;
 import static uk.gov.moj.cpp.prosecution.casefile.domain.DomainConstants.getListOfAllowedDocumentTypes;
+import static uk.gov.moj.cpp.prosecution.casefile.domain.MigratedCaseMapper.toCaseDetails;
+import static uk.gov.moj.cpp.prosecution.casefile.domain.MigratedCaseMapper.toDefendants;
 import static uk.gov.moj.cpp.prosecution.casefile.event.CcCaseReceived.ccCaseReceived;
 import static uk.gov.moj.cpp.prosecution.casefile.event.CcCaseReceivedWithWarnings.ccCaseReceivedWithWarnings;
 import static uk.gov.moj.cpp.prosecution.casefile.event.DefendantsParkedForSummonsApplicationApproval.defendantsParkedForSummonsApplicationApproval;
@@ -120,7 +122,6 @@ import uk.gov.moj.cpp.prosecution.casefile.json.schemas.Individual;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.Language;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.ListDefendantRequest;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.Material;
-import uk.gov.moj.cpp.prosecution.casefile.json.schemas.MigratedCaseDefendant;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.OffenceReferenceData;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.PersonalInformation;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.Problem;
@@ -370,6 +371,11 @@ public class ProsecutionCaseFile implements Aggregate {
 
         this.jsonObjectToObjectConverter = jsonObjectToObjectConverter;
         this.objectToJsonObjectConverter = objectToJsonObjectConverter;
+        if (this.caseDetails == null) {
+            // a case migrated from Libra before its case details were recorded (DD-44052) has none: correcting a held SPI defendant on it is not supported
+            LOGGER.warn("Error corrections not applied for case {} as it has no case details", caseId);
+            return Stream.empty();
+        }
         if (prosecutionFoundWithErrors) {
             final JsonObject caseDetailsJsonObject = objectToJsonObjectConverter.convert(caseDetails);
             updateCaseCorrections(correctedFields, caseDetailsJsonObject);
@@ -421,7 +427,8 @@ public class ProsecutionCaseFile implements Aggregate {
         defendants.forEach(defendant -> courtLocations.add(nonNull(defendant.getInitialHearing())
                 ? defendant.getInitialHearing().getCourtHearingLocation()
                 : foundHearingCourtLocation()));
-        return courtLocations.get(0);
+        // a defendant migrated from Libra has no initial hearing, so take the first defendant that has a location
+        return courtLocations.stream().filter(Objects::nonNull).findFirst().orElse(null);
     }
 
     private String foundHearingCourtLocation() {
@@ -568,7 +575,7 @@ public class ProsecutionCaseFile implements Aggregate {
 
         if (SPI.equals(prosecutionChannel)) {
             if (!firstMessageFromSpi) {
-                return addDefendants(caseId, externalId, defendantsWithReferenceData, defendantErrors, builder);
+                return addDefendants(caseId, externalId, defendantsWithReferenceData, defendantErrors, builder, prosecutionChannel);
             }
             return apply(builder.add(buildCaseValidationFailedEvent(prosecution, externalId, caseProblems, defendantsWithReferenceData)).build());
         }
@@ -605,8 +612,8 @@ public class ProsecutionCaseFile implements Aggregate {
     }
 
     private boolean shouldCaseBeRejectedBasedOnInitiationCode(final String receivedInitiationCode) {
-        return (this.initiationCode.equals(SJP_INITIATION_CODE) || receivedInitiationCode.equals(SJP_INITIATION_CODE))
-                && !receivedInitiationCode.equals(this.initiationCode);
+        return (SJP_INITIATION_CODE.equals(this.initiationCode) || SJP_INITIATION_CODE.equals(receivedInitiationCode))
+                && !Objects.equals(receivedInitiationCode, this.initiationCode);
     }
 
 
@@ -851,9 +858,11 @@ public class ProsecutionCaseFile implements Aggregate {
         return initiateSjpProsecution(enterpriseId);
     }
 
-    private Stream<Object> addDefendants(final UUID caseId, final UUID externalId, final DefendantsWithReferenceData defendantsWithReferenceData, List<DefendantProblem> defendantProblemList, final Builder<Object> builder) {
-        final List<DefendantProblem> defendantWarningsList = channel == CPPI ? validateDefendantWarnings(defendantsWithReferenceData, this.caseDetails.getInitiationCode(), channel) : null;
-        final List<Defendant> validDefendantList = channel == SPI ? validDefendants(defendantsWithReferenceData, defendantProblemList) : defendantsWithReferenceData.getDefendants();
+    private Stream<Object> addDefendants(final UUID caseId, final UUID externalId, final DefendantsWithReferenceData defendantsWithReferenceData, List<DefendantProblem> defendantProblemList, final Builder<Object> builder, final Channel incomingChannel) {
+        // a case migrated from Libra has no channel of its own, so it takes the channel of the message adding the defendants
+        final Channel effectiveChannel = nonNull(this.channel) ? this.channel : incomingChannel;
+        final List<DefendantProblem> defendantWarningsList = effectiveChannel == CPPI ? validateDefendantWarnings(defendantsWithReferenceData, this.caseDetails.getInitiationCode(), effectiveChannel) : null;
+        final List<Defendant> validDefendantList = effectiveChannel == SPI ? validDefendants(defendantsWithReferenceData, defendantProblemList) : defendantsWithReferenceData.getDefendants();
         final String initiationCodeForSameCaseWithNewDefendant = defendantsWithReferenceData.getCaseDetails().getInitiationCode();
         if (!validDefendantList.isEmpty()) {
             if (!prosecutionFoundWithErrors) {
@@ -876,7 +885,7 @@ public class ProsecutionCaseFile implements Aggregate {
                             .withDefendants(validDefendantList)
                             .withReferenceDataVO(defendantsWithReferenceData.getReferenceDataVO())
                             .withDefendantWarnings(defendantWarningsList)
-                            .withChannel(channel)
+                            .withChannel(effectiveChannel)
                             .build());
                 }
             } else {
@@ -887,8 +896,8 @@ public class ProsecutionCaseFile implements Aggregate {
     }
 
     private boolean isSummonsCase(final String initiationCodeForSameCaseWithNewDefendant) {
-        return !this.isSummonsCaseRejected && SUMMONS_INITIATION_CODE.equals(this.caseDetails.getInitiationCode())
-                && this.initiationCode.equals(initiationCodeForSameCaseWithNewDefendant);
+        return !this.isSummonsCaseRejected && nonNull(this.caseDetails) && SUMMONS_INITIATION_CODE.equals(this.caseDetails.getInitiationCode())
+                && Objects.equals(this.initiationCode, initiationCodeForSameCaseWithNewDefendant);
     }
 
 
@@ -906,7 +915,7 @@ public class ProsecutionCaseFile implements Aggregate {
     public Stream<Object> addErrorCorrectedDefendantsForSPI(final UUID caseId, final UUID externalId, final DefendantsWithReferenceData defendantsWithReferenceData, final ReferenceDataQueryService referenceDataQueryService,final Boolean isCivil) {
         final Builder<Object> builder = builder();
         final List<DefendantProblem> defendantErrors = validateDefendantErrors(this.caseDetails, SPI, defendantsWithReferenceData, referenceDataQueryService, builder, false, false,isCivil, Boolean.FALSE);
-        return addDefendants(caseId, externalId, defendantsWithReferenceData, defendantErrors, builder);
+        return addDefendants(caseId, externalId, defendantsWithReferenceData, defendantErrors, builder, SPI);
     }
 
     private Stream<Object> initiateSjpProsecution(final String enterpriseId) {
@@ -1319,14 +1328,7 @@ public class ProsecutionCaseFile implements Aggregate {
                     this.caseType = CC;
                     this.prosecutionReceived = true;
                 }),
-                when(MigratedCaseRecorded.class).apply(e -> {
-                    this.caseId = e.getCaseId();
-                    this.caseType = CC;
-                    this.prosecutionReceived = true;
-                    this.prosecutionAccepted = true;
-                    this.prosecutorCaseReference = e.getProsecutionCaseReference();
-                    this.defendants = e.getDefendants().stream().map(ProsecutionCaseFile::toDefendant).collect(toList());
-                }),
+                when(MigratedCaseRecorded.class).apply(this::handleMigratedCaseRecorded),
                 when(CcCaseReceived.class).apply(e -> {
                     this.prosecutionFoundWithErrors = false;
                     this.prosecutionReceived = true;
@@ -1492,6 +1494,19 @@ public class ProsecutionCaseFile implements Aggregate {
                 .build();
     }
 
+    private void handleMigratedCaseRecorded(final MigratedCaseRecorded migratedCaseRecorded) {
+        this.caseId = migratedCaseRecorded.getCaseId();
+        this.caseType = CC;
+        this.prosecutionReceived = true;
+        this.prosecutionAccepted = true;
+        this.prosecutorCaseReference = migratedCaseRecorded.getProsecutionCaseReference();
+        this.defendants = toDefendants(migratedCaseRecorded);
+        // a case recorded before the event carried case details keeps none; initiationCode stays unset so SPI routing for a migrated case is unchanged
+        if (nonNull(migratedCaseRecorded.getInitiationCode()) && nonNull(migratedCaseRecorded.getProsecutor())) {
+            this.caseDetails = toCaseDetails(migratedCaseRecorded);
+        }
+    }
+
     private void handleMaterialAddedV2(final MaterialAddedV2 materialAddedV2) {
         pendingMaterialsForCourtDocumentUpload.add(materialAddedV2);
         ofNullable(materialAddedV2.getProsecutionCaseSubject().getDefendantSubject())
@@ -1551,39 +1566,13 @@ public class ProsecutionCaseFile implements Aggregate {
         return defendantWarning1.getProsecutorDefendantReference().equals(defendantWarning2.getProsecutorDefendantReference());
     }
 
-    public Stream<Object> recordMigratedCase(final UUID caseId, final String prosecutionCaseReference, final String migrationSourceSystemName,
-                                             final String migrationSourceSystemCaseIdentifier, final List<MigratedCaseDefendant> defendants) {
+    public Stream<Object> recordMigratedCase(final MigratedCaseRecorded migratedCase) {
         if (prosecutionReceived || prosecutionAccepted) {
-            LOGGER.info("Case {} already known to prosecutioncasefile, migrated case not recorded", caseId);
+            LOGGER.info("Case {} already known to prosecutioncasefile, migrated case not recorded", migratedCase.getCaseId());
             return Stream.empty();
         }
 
-        return apply(of(MigratedCaseRecorded.migratedCaseRecorded()
-                .withCaseId(caseId)
-                .withProsecutionCaseReference(prosecutionCaseReference)
-                .withMigrationSourceSystemName(migrationSourceSystemName)
-                .withMigrationSourceSystemCaseIdentifier(migrationSourceSystemCaseIdentifier)
-                .withDefendants(defendants)
-                .build()));
-    }
-
-    private static Defendant toDefendant(final MigratedCaseDefendant migratedCaseDefendant) {
-        final Defendant.Builder builder = Defendant.defendant()
-                .withId(migratedCaseDefendant.getId().toString())
-                .withProsecutorDefendantReference(migratedCaseDefendant.getProsecutorDefendantReference())
-                .withAsn(migratedCaseDefendant.getAsn())
-                .withOrganisationName(migratedCaseDefendant.getOrganisationName());
-
-        if (nonNull(migratedCaseDefendant.getFirstName()) || nonNull(migratedCaseDefendant.getLastName())) {
-            builder.withIndividual(Individual.individual()
-                    .withPersonalInformation(PersonalInformation.personalInformation()
-                            .withFirstName(migratedCaseDefendant.getFirstName())
-                            .withLastName(migratedCaseDefendant.getLastName())
-                            .build())
-                    .withSelfDefinedInformation(SelfDefinedInformation.selfDefinedInformation().build())
-                    .build());
-        }
-        return builder.build();
+        return apply(of(migratedCase));
     }
 
     public Stream<Object> recordDecisionToReferCaseForCaseHearing(final UUID caseId, final UUID referralReasonId) {

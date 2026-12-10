@@ -42,5 +42,6 @@
     <include file="liquibase/035-add-index-case-details.changelog.xml"/>
     <include file="liquibase/036-alter-table-business-validation-errors-case-detail-column.xml"/>
     <include file="liquibase/036-recreate-civil-fees-table.changelog.xml"/>
+    <include file="liquibase/037-add-migration-source-system-name-to-case-details.changelog.xml"/>
 
 </databaseChangeLog>

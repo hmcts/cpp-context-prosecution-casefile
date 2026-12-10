@@ -7,7 +7,7 @@
       "caseURN": "%s"
     },
     "originatingOrganisation": "G01FT01AB",
-    "initiationCode": "J",
+    "initiationCode": "C",
     "defendants": [
       {
         "id": "%s",
@@ -15,7 +15,7 @@
         "numberOfPreviousConvictionsCited": 5,
         "offences": [
           {
-            "id": "3789ab16-0bb7-4ef1-87ef-c936bf0364f1",
+            "id": "%5$s",
             "offenceDefinitionId": "490dce00-8591-49af-b2d0-1e161e7d0c36",
             "wording": "No Travel Card",
             "wordingWelsh": "No Travel Card In Welsh",
@@ -28,7 +28,7 @@
             "orderIndex": 1,
             "count": 0,
             "notifiedPlea": {
-              "offenceId": "3789ab16-0bb7-4ef1-87ef-c936bf0364f1",
+              "offenceId": "%5$s",
               "notifiedPleaDate": "2018-04-01",
               "notifiedPleaValue": "NOTIFIED_GUILTY"
             },

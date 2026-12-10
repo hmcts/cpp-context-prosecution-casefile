@@ -3,6 +3,7 @@
   "prosecutionCaseReference": "TFL12345",
   "migrationSourceSystemName": "LIBRA",
   "migrationSourceSystemCaseIdentifier": "LEGACY-0001",
+  "initiationCode": "C",
   "defendants": [
     {
       "id": "e1d32d9d-29ec-4934-a932-22a50f223966",

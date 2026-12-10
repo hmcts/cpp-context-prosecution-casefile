@@ -55,6 +55,7 @@ class ProsecutionCaseFileMigratedCaseTest {
     private static final String REFERENCE = "20GD0001234";
     private static final String LIBRA = "LIBRA";
     private static final String LIBRA_CASE_ID = "LIB-100002";
+    private static final String INITIATION_CODE = "C";
 
     private final ProsecutionCaseFile prosecutionCaseFile = new ProsecutionCaseFile();
 
@@ -78,7 +79,7 @@ class ProsecutionCaseFileMigratedCaseTest {
     @Test
     void recordMigratedCase_freshCase_should_emitMigratedCaseRecordedAndAcceptCase() {
         final List<Object> events = prosecutionCaseFile
-                .recordMigratedCase(caseId, REFERENCE, LIBRA, LIBRA_CASE_ID, defendants)
+                .recordMigratedCase(caseId, REFERENCE, LIBRA, LIBRA_CASE_ID, INITIATION_CODE, defendants)
                 .collect(toList());
 
         assertThat(events, hasSize(1));
@@ -88,6 +89,7 @@ class ProsecutionCaseFileMigratedCaseTest {
         assertThat(event.getProsecutionCaseReference(), is(REFERENCE));
         assertThat(event.getMigrationSourceSystemName(), is(LIBRA));
         assertThat(event.getMigrationSourceSystemCaseIdentifier(), is(LIBRA_CASE_ID));
+        assertThat(event.getInitiationCode(), is(INITIATION_CODE));
         assertThat(event.getDefendants(), is(defendants));
 
         assertThat(prosecutionCaseFile.getCaseId(), is(caseId));
@@ -113,10 +115,10 @@ class ProsecutionCaseFileMigratedCaseTest {
 
     @Test
     void recordMigratedCase_alreadyRecorded_should_emitNothing() {
-        prosecutionCaseFile.recordMigratedCase(caseId, REFERENCE, LIBRA, LIBRA_CASE_ID, defendants).collect(toList());
+        prosecutionCaseFile.recordMigratedCase(caseId, REFERENCE, LIBRA, LIBRA_CASE_ID, INITIATION_CODE, defendants).collect(toList());
 
         final List<Object> events = prosecutionCaseFile
-                .recordMigratedCase(caseId, REFERENCE, LIBRA, LIBRA_CASE_ID, defendants)
+                .recordMigratedCase(caseId, REFERENCE, LIBRA, LIBRA_CASE_ID, INITIATION_CODE, defendants)
                 .collect(toList());
 
         assertThat(events, is(empty()));
@@ -130,7 +132,7 @@ class ProsecutionCaseFileMigratedCaseTest {
                 .build());
 
         final List<Object> events = prosecutionCaseFile
-                .recordMigratedCase(caseId, REFERENCE, LIBRA, LIBRA_CASE_ID, defendants)
+                .recordMigratedCase(caseId, REFERENCE, LIBRA, LIBRA_CASE_ID, INITIATION_CODE, defendants)
                 .collect(toList());
 
         assertThat(events, is(empty()));
@@ -157,7 +159,7 @@ class ProsecutionCaseFileMigratedCaseTest {
                 .build());
 
         final List<Object> events = prosecutionCaseFile
-                .recordMigratedCase(caseId, REFERENCE, LIBRA, LIBRA_CASE_ID, defendants)
+                .recordMigratedCase(caseId, REFERENCE, LIBRA, LIBRA_CASE_ID, INITIATION_CODE, defendants)
                 .collect(toList());
 
         assertThat(events, is(empty()));
@@ -171,7 +173,7 @@ class ProsecutionCaseFileMigratedCaseTest {
     void addIdpcCaseMaterial_twoRecordedDefendantsWithSameNames_should_raiseMatchPendingNotFail() {
         final UUID firstJaneDoeId = randomUUID();
         final UUID secondJaneDoeId = randomUUID();
-        prosecutionCaseFile.recordMigratedCase(caseId, REFERENCE, LIBRA, LIBRA_CASE_ID, asList(
+        prosecutionCaseFile.recordMigratedCase(caseId, REFERENCE, LIBRA, LIBRA_CASE_ID, INITIATION_CODE, asList(
                 migratedCaseDefendant().withId(firstJaneDoeId).withFirstName("Jane").withLastName("Doe").build(),
                 migratedCaseDefendant().withId(secondJaneDoeId).withFirstName("Jane").withLastName("Doe").build()))
                 .collect(toList());
@@ -213,7 +215,7 @@ class ProsecutionCaseFileMigratedCaseTest {
 
     @Test
     void addCpsMaterial_defendantLevelMatchedByAsn_should_addMaterialForThatDefendant() {
-        prosecutionCaseFile.recordMigratedCase(caseId, REFERENCE, LIBRA, LIBRA_CASE_ID, asList(
+        prosecutionCaseFile.recordMigratedCase(caseId, REFERENCE, LIBRA, LIBRA_CASE_ID, INITIATION_CODE, asList(
                 migratedCaseDefendant()
                         .withId(personDefendantId)
                         .withAsn("ASN-0001")
@@ -254,7 +256,7 @@ class ProsecutionCaseFileMigratedCaseTest {
     }
 
     private void recordLibraCase() {
-        prosecutionCaseFile.recordMigratedCase(caseId, REFERENCE, LIBRA, LIBRA_CASE_ID, defendants).collect(toList());
+        prosecutionCaseFile.recordMigratedCase(caseId, REFERENCE, LIBRA, LIBRA_CASE_ID, INITIATION_CODE, defendants).collect(toList());
     }
 
     private List<Object> addCpsMaterial(final String section, final String prosecutorDefendantId) {

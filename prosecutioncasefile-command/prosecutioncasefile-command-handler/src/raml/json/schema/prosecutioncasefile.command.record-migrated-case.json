@@ -16,6 +16,9 @@
     "migrationSourceSystemCaseIdentifier": {
       "type": "string"
     },
+    "initiationCode": {
+      "type": "string"
+    },
     "defendants": {
       "type": "array",
       "items": {

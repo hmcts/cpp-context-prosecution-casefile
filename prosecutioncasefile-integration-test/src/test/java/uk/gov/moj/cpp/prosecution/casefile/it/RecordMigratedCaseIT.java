@@ -1,21 +1,31 @@
 package uk.gov.moj.cpp.prosecution.casefile.it;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.containing;
+import static com.github.tomakehurst.wiremock.client.WireMock.findAll;
+import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlMatching;
+import static com.jayway.awaitility.Awaitility.await;
 import static com.jayway.jsonpath.matchers.JsonPathMatchers.isJson;
 import static com.jayway.jsonpath.matchers.JsonPathMatchers.withJsonPath;
 import static java.util.UUID.randomUUID;
 import static org.apache.commons.lang3.RandomStringUtils.randomAlphanumeric;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.is;
 import static uk.gov.justice.services.integrationtest.utils.jms.JmsMessageConsumerClientProvider.newPrivateJmsMessageConsumerClientProvider;
+import static uk.gov.justice.services.messaging.JsonEnvelope.envelopeFrom;
+import static uk.gov.justice.services.messaging.JsonObjects.createObjectBuilder;
 import static uk.gov.justice.services.test.utils.core.matchers.JsonEnvelopeMatcher.jsonEnvelope;
 import static uk.gov.justice.services.test.utils.core.matchers.JsonEnvelopeMetadataMatcher.metadata;
 import static uk.gov.justice.services.test.utils.core.matchers.JsonEnvelopePayloadMatcher.payload;
+import static uk.gov.justice.services.test.utils.core.messaging.MetadataBuilderFactory.metadataWithRandomUUID;
 import static uk.gov.moj.cpp.prosecution.casefile.helper.AddMaterialHelper.PDF_MIME_TYPE;
 import static uk.gov.moj.cpp.prosecution.casefile.helper.AddMaterialHelper.uploadFile;
 import static uk.gov.moj.cpp.prosecution.casefile.helper.EventSelector.EVENT_SELECTOR_CASE_CREATED_SUCCESSFULLY;
 import static uk.gov.moj.cpp.prosecution.casefile.helper.EventSelector.EVENT_SELECTOR_CC_PROSECUTION_RECEIVED;
+import static uk.gov.moj.cpp.prosecution.casefile.helper.EventSelector.EVENT_SELECTOR_DEFENDANT_ADDED;
 import static uk.gov.moj.cpp.prosecution.casefile.helper.EventSelector.EVENT_SELECTOR_MATERIAL_ADDED;
 import static uk.gov.moj.cpp.prosecution.casefile.helper.EventSelector.EVENT_SELECTOR_MATERIAL_PENDING;
 import static uk.gov.moj.cpp.prosecution.casefile.helper.EventSelector.EVENT_SELECTOR_MATERIAL_REJECTED;
@@ -23,6 +33,7 @@ import static uk.gov.moj.cpp.prosecution.casefile.helper.EventSelector.EVENT_SEL
 import static uk.gov.moj.cpp.prosecution.casefile.helper.EventSelector.PUBLIC_CASE_IS_EJECTED;
 import static uk.gov.moj.cpp.prosecution.casefile.helper.EventSelector.PUBLIC_PROGRESSION_CASE_CREATED_EVENT;
 import static uk.gov.moj.cpp.prosecution.casefile.helper.FileUtil.readJsonResource;
+import static uk.gov.moj.cpp.prosecution.casefile.stub.ProgressionStub.ADD_DEFENDANT_TO_COURT_PROCEEDING;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataOffencesStub.stubOffencesForOffenceCodeWithEitherWayModeOfTrial;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataStub.stubGetCaseMarkersWithCode;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataStub.stubGetDocumentsTypeAccess;
@@ -37,8 +48,10 @@ import uk.gov.moj.cpp.prosecution.casefile.helper.AddMaterialHelper;
 import uk.gov.moj.cpp.prosecution.casefile.helper.InitiateCCProsecutionHelper;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 import javax.json.JsonObject;
 
@@ -188,6 +201,62 @@ public class RecordMigratedCaseIT extends BaseIT {
         ))));
     }
 
+    // DD-44053: the police add defendants through SPI to a LIBRA case that was ejected and re-migrated. SPI resolves
+    // the URN to the re-migrated case id, so the defendants must be added there and nothing reaches the ejected case.
+    @Test
+    public void shouldAddSpiDefendantsToMigratedCaseAndNotToEjectedCaseWithSameUrn() {
+        stubGetCaseMarkersWithCode(CASE_MARKER_CODE);
+        stubGetOrganisationUnitsReturnsMag("B04NM04");
+        stubGetOrganisationUnitsReturnsMag("B02NM03");
+        stubGetOrganisationUnitWithOneCourtroom();
+        stubOffencesForOffenceCodeWithEitherWayModeOfTrial();
+
+        final String ejectedCaseId = givenSpiCaseAcceptedAndEjected();
+        final JsonObject chargeCaseCreated = libraProsecutionCaseCreated();
+        givenLibraMigratedCaseRecorded(createObjectBuilder(chargeCaseCreated)
+                .add("prosecutionCase", createObjectBuilder(chargeCaseCreated.getJsonObject("prosecutionCase")).add("initiationCode", "C"))
+                .build());
+
+        final JmsMessageConsumerClient defendantsAddedConsumer = newPrivateJmsMessageConsumerClientProvider(CONTEXT_NAME)
+                .withEventNames(EVENT_SELECTOR_DEFENDANT_ADDED)
+                .getMessageConsumerClient();
+        final String firstNewDefendantId = randomUUID().toString();
+        final String secondNewDefendantId = randomUUID().toString();
+        new InitiateCCProsecutionHelper().initiateCCProsecution(readFile("command-json/prosecutioncasefile.command.initiate-cc-prosecution.json")
+                .replace("CASE-ID", caseId)
+                .replace("CASE-URN", caseUrn)
+                .replace("DEFENDANT_ID1", firstNewDefendantId)
+                .replace("DEFENDANT_REFERENCE1", randomUUID().toString())
+                .replace("DEFENDANT_ID2", secondNewDefendantId)
+                .replace("DEFENDANT_REFERENCE2", randomUUID().toString())
+                .replace("OFFENCE_ID1", randomUUID().toString())
+                .replace("OFFENCE_ID2", randomUUID().toString())
+                .replace("INITIATION_CODE", "C")
+                .replace("CASE_MARKER", CASE_MARKER_CODE)
+                .replace("DATE_RECEIVED", LocalDate.now().toString())
+                .replace("EXTERNAL_ID", randomUUID().toString()));
+
+        final Optional<JsonEnvelope> defendantsAdded = defendantsAddedConsumer.retrieveMessageAsJsonEnvelope(RETRIEVE_TIMEOUT);
+        assertThat(defendantsAdded.isPresent(), is(true));
+        assertThat(defendantsAdded.get(), jsonEnvelope(metadata().withName(EVENT_SELECTOR_DEFENDANT_ADDED), payload().isJson(allOf(
+                withJsonPath("caseId", is(caseId)),
+                withJsonPath("channel", is("SPI")),
+                withJsonPath("$.defendants[*].id", containsInAnyOrder(firstNewDefendantId, secondNewDefendantId))
+        ))));
+
+        await().atMost(RETRIEVE_TIMEOUT, TimeUnit.MILLISECONDS)
+                .until(() -> addDefendantsRequestsFor(caseId).size(), is(1));
+        final String addDefendantsRequest = addDefendantsRequestsFor(caseId).get(0);
+        assertThat(addDefendantsRequest.contains(firstNewDefendantId) && addDefendantsRequest.contains(secondNewDefendantId), is(true));
+        assertThat(addDefendantsRequestsFor(ejectedCaseId).isEmpty(), is(true));
+    }
+
+    private static List<String> addDefendantsRequestsFor(final String caseId) {
+        return findAll(postRequestedFor(urlMatching(ADD_DEFENDANT_TO_COURT_PROCEEDING)).withRequestBody(containing(caseId))).stream()
+                .map(loggedRequest -> loggedRequest.getBodyAsString())
+                .toList();
+    }
+
     private String givenSpiCaseAcceptedAndEjected() {
         final String ejectedCaseId = randomUUID().toString();
         final String spiPayload = readFile("command-json/prosecutioncasefile.command.initiate-cc-prosecution.json")
@@ -225,12 +294,19 @@ public class RecordMigratedCaseIT extends BaseIT {
     }
 
     private void givenLibraMigratedCaseRecorded() {
+        givenLibraMigratedCaseRecorded(libraProsecutionCaseCreated());
+    }
+
+    private JsonObject libraProsecutionCaseCreated() {
+        return readJsonResource("stub-data/public.progression.prosecution-case-created-libra.json", caseId, caseUrn, defendantId, asn);
+    }
+
+    private void givenLibraMigratedCaseRecorded(final JsonObject prosecutionCaseCreated) {
         final JmsMessageConsumerClient migratedCaseRecordedConsumer = newPrivateJmsMessageConsumerClientProvider(CONTEXT_NAME)
                 .withEventNames(EVENT_SELECTOR_MIGRATED_CASE_RECORDED)
                 .getMessageConsumerClient();
 
-        sendPublicEvent(PUBLIC_PROGRESSION_CASE_CREATED_EVENT, "stub-data/public.progression.prosecution-case-created-libra.json",
-                caseId, caseUrn, defendantId, asn);
+        sendPublicEvent(PUBLIC_PROGRESSION_CASE_CREATED_EVENT, envelopeFrom(metadataWithRandomUUID(PUBLIC_PROGRESSION_CASE_CREATED_EVENT), prosecutionCaseCreated));
 
         final Optional<JsonEnvelope> migratedCaseRecorded = migratedCaseRecordedConsumer.retrieveMessageAsJsonEnvelope(RETRIEVE_TIMEOUT);
         assertThat(migratedCaseRecorded.isPresent(), is(true));

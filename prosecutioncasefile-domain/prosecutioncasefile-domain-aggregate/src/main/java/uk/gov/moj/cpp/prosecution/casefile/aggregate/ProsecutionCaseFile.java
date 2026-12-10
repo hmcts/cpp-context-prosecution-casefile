@@ -605,6 +605,10 @@ public class ProsecutionCaseFile implements Aggregate {
     }
 
     private boolean shouldCaseBeRejectedBasedOnInitiationCode(final String receivedInitiationCode) {
+        if (isNull(this.initiationCode)) {
+            // A migrated case recorded without its initiation code: the original code is unknown.
+            return false;
+        }
         return (this.initiationCode.equals(SJP_INITIATION_CODE) || receivedInitiationCode.equals(SJP_INITIATION_CODE))
                 && !receivedInitiationCode.equals(this.initiationCode);
     }
@@ -852,8 +856,10 @@ public class ProsecutionCaseFile implements Aggregate {
     }
 
     private Stream<Object> addDefendants(final UUID caseId, final UUID externalId, final DefendantsWithReferenceData defendantsWithReferenceData, List<DefendantProblem> defendantProblemList, final Builder<Object> builder) {
-        final List<DefendantProblem> defendantWarningsList = channel == CPPI ? validateDefendantWarnings(defendantsWithReferenceData, this.caseDetails.getInitiationCode(), channel) : null;
-        final List<Defendant> validDefendantList = channel == SPI ? validDefendants(defendantsWithReferenceData, defendantProblemList) : defendantsWithReferenceData.getDefendants();
+        // Only SPI adds defendants to an existing case; a migrated case has no channel of its own.
+        final Channel addChannel = nonNull(this.channel) ? this.channel : SPI;
+        final List<DefendantProblem> defendantWarningsList = addChannel == CPPI ? validateDefendantWarnings(defendantsWithReferenceData, this.caseDetails.getInitiationCode(), addChannel) : null;
+        final List<Defendant> validDefendantList = addChannel == SPI ? validDefendants(defendantsWithReferenceData, defendantProblemList) : defendantsWithReferenceData.getDefendants();
         final String initiationCodeForSameCaseWithNewDefendant = defendantsWithReferenceData.getCaseDetails().getInitiationCode();
         if (!validDefendantList.isEmpty()) {
             if (!prosecutionFoundWithErrors) {
@@ -876,7 +882,7 @@ public class ProsecutionCaseFile implements Aggregate {
                             .withDefendants(validDefendantList)
                             .withReferenceDataVO(defendantsWithReferenceData.getReferenceDataVO())
                             .withDefendantWarnings(defendantWarningsList)
-                            .withChannel(channel)
+                            .withChannel(addChannel)
                             .build());
                 }
             } else {
@@ -887,7 +893,8 @@ public class ProsecutionCaseFile implements Aggregate {
     }
 
     private boolean isSummonsCase(final String initiationCodeForSameCaseWithNewDefendant) {
-        return !this.isSummonsCaseRejected && SUMMONS_INITIATION_CODE.equals(this.caseDetails.getInitiationCode())
+        // A migrated case has no case details here and is never parked for summons approval.
+        return nonNull(this.caseDetails) && !this.isSummonsCaseRejected && SUMMONS_INITIATION_CODE.equals(this.caseDetails.getInitiationCode())
                 && this.initiationCode.equals(initiationCodeForSameCaseWithNewDefendant);
     }
 
@@ -1325,6 +1332,7 @@ public class ProsecutionCaseFile implements Aggregate {
                     this.prosecutionReceived = true;
                     this.prosecutionAccepted = true;
                     this.prosecutorCaseReference = e.getProsecutionCaseReference();
+                    this.initiationCode = e.getInitiationCode();
                     this.defendants = e.getDefendants().stream().map(ProsecutionCaseFile::toDefendant).collect(toList());
                 }),
                 when(CcCaseReceived.class).apply(e -> {
@@ -1552,7 +1560,8 @@ public class ProsecutionCaseFile implements Aggregate {
     }
 
     public Stream<Object> recordMigratedCase(final UUID caseId, final String prosecutionCaseReference, final String migrationSourceSystemName,
-                                             final String migrationSourceSystemCaseIdentifier, final List<MigratedCaseDefendant> defendants) {
+                                             final String migrationSourceSystemCaseIdentifier, final String initiationCode,
+                                             final List<MigratedCaseDefendant> defendants) {
         if (prosecutionReceived || prosecutionAccepted) {
             LOGGER.info("Case {} already known to prosecutioncasefile, migrated case not recorded", caseId);
             return Stream.empty();
@@ -1563,6 +1572,7 @@ public class ProsecutionCaseFile implements Aggregate {
                 .withProsecutionCaseReference(prosecutionCaseReference)
                 .withMigrationSourceSystemName(migrationSourceSystemName)
                 .withMigrationSourceSystemCaseIdentifier(migrationSourceSystemCaseIdentifier)
+                .withInitiationCode(initiationCode)
                 .withDefendants(defendants)
                 .build()));
     }

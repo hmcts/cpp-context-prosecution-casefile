@@ -6,6 +6,7 @@ import static java.util.Objects.nonNull;
 import static uk.gov.justice.services.messaging.JsonObjects.createArrayBuilder;
 import static uk.gov.justice.services.messaging.JsonObjects.createObjectBuilder;
 import static org.apache.commons.lang3.StringUtils.isNoneEmpty;
+import static org.apache.commons.lang3.StringUtils.isNotBlank;
 
 import uk.gov.justice.core.courts.FeeStatus;
 import uk.gov.moj.cpp.prosecution.casefile.domain.GroupProsecutionList;
@@ -47,7 +48,7 @@ public class GroupCasesSummonsTemplateHelper {
                 .add("prosecutor", masterGroupProsecution.getCaseDetails().getProsecutor().getProsecutingAuthority())
                 .add("offenceTitle", offence.getReferenceData().getTitle())
                 .add("offenceCode", offence.getOffenceCode())
-                .add("legislation", offence.getReferenceData().getLegislation())
+                .add("legislation", getOffenceLegislation(offence))
                 .add("totalDefendants", groupProsecutionList.getGroupProsecutionWithReferenceDataList().size())
                 .add("defendants", defendantsBuilder);
 
@@ -67,6 +68,12 @@ public class GroupCasesSummonsTemplateHelper {
         } else {
             return DEFAULT_FEE_STATUS;
         }
+    }
+
+    private static String getOffenceLegislation(final Offence offence) {
+        return isNotBlank(offence.getOffenceLegislation())
+                ? offence.getOffenceLegislation()
+                : offence.getReferenceData().getLegislation();
     }
 
     private static JsonObject buildDefendant(final GroupProsecutionWithReferenceData groupProsecutionWithReferenceData) {

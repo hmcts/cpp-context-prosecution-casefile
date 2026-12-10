@@ -1,6 +1,7 @@
 package uk.gov.moj.cpp.prosecution.casefile.it;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.findAll;
+import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlMatching;
 import static com.jayway.awaitility.Awaitility.await;
@@ -15,6 +16,7 @@ import static org.hamcrest.CoreMatchers.notNullValue;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
 import static org.skyscreamer.jsonassert.JSONAssert.assertEquals;
@@ -53,12 +55,14 @@ import uk.gov.moj.cpp.prosecution.casefile.helper.SummonsHelper;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 import javax.ws.rs.core.Response;
 
+import com.jayway.jsonpath.JsonPath;
 import org.hamcrest.CoreMatchers;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -71,6 +75,7 @@ public class InitiateCCProsecutionIT extends BaseIT {
     private static final String ADD_DEFENDANT_TO_COURT_PROCEEDING = "/progression-service/command/api/rest/progression/adddefendantstocourtproceedings";
 
     private static final String CASE_MARKER_CODE = "ABC";
+    private static final String PROGRESSION_INITIATE_COURT_PROCEEDINGS_URL = "/progression-service/command/api/rest/progression/initiatecourtproceedings";
     private static final String EITHER_WAY_MOT_REASON_ID = "78efce20-8a52-3272-9d22-2e7e6e3e565e";
     public static final String CIVIL_CJS_OFFENCE_CODE = "DA21503";
 
@@ -122,6 +127,50 @@ public class InitiateCCProsecutionIT extends BaseIT {
         initiateCCProsecutionHelper.thenProsecutionReceivedEventShouldBeRaised();
         initiateCCProsecutionHelper.verifyCourtProceedingsForCaseCreationHasBeenInitiated(caseUrn, expectedPayload);
         initiateCCProsecutionHelper.thenEventsShouldBeRaised(new String[]{PUBLIC_PROSECUTIONCASEFILE_CC_CASE_RECEIVED});
+    }
+
+    @Test
+    void initiateCCProsecutionWithSuppliedOffenceLegislationShouldPassItToProgression() {
+        final String legislation = "Contrary to section 1 in accordance with Regulation X";
+        final String legislationWelsh = "Yn groes i adran 1 yn unol a Rheoliad X";
+        final String staticPayLoad = readFile("command-json/prosecutioncasefile.command.initiate-cc-prosecution.json")
+                .replace("\"offenceWording\": \"TV Licence not paid\",",
+                        "\"offenceWording\": \"TV Licence not paid\",\n\"offenceLegislation\": \"" + legislation + "\",\n\"offenceLegislationWelsh\": \"" + legislationWelsh + "\",");
+        final InitiateCCProsecutionHelper initiateCCProsecutionHelper = new InitiateCCProsecutionHelper();
+
+        initiateCCProsecutionHelper.initiateCCProsecution(replaceValues(staticPayLoad));
+        initiateCCProsecutionHelper.thenProsecutionReceivedEventShouldBeRaised();
+
+        final List<String> offenceLegislations = initiateCourtProceedingsOffenceValues(caseUrn, "offenceLegislation");
+        final List<String> offenceLegislationsWelsh = initiateCourtProceedingsOffenceValues(caseUrn, "offenceLegislationWelsh");
+        assertThat(offenceLegislations, not(hasSize(0)));
+        assertThat(offenceLegislations, everyItem(is(legislation)));
+        assertThat(offenceLegislationsWelsh, not(hasSize(0)));
+        assertThat(offenceLegislationsWelsh, everyItem(is(legislationWelsh)));
+    }
+
+    @Test
+    void initiateCCProsecutionWithBlankOffenceLegislationShouldFallBackToReferenceData() {
+        final String staticPayLoad = readFile("command-json/prosecutioncasefile.command.initiate-cc-prosecution.json")
+                .replace("\"offenceWording\": \"TV Licence not paid\",",
+                        "\"offenceWording\": \"TV Licence not paid\",\n\"offenceLegislation\": \" \",\n\"offenceLegislationWelsh\": \"\",");
+        final String expectedPayload = readFile("expected/initiate_cc_expected_output.json");
+        final InitiateCCProsecutionHelper initiateCCProsecutionHelper = new InitiateCCProsecutionHelper();
+
+        initiateCCProsecutionHelper.initiateCCProsecution(replaceValues(staticPayLoad));
+        initiateCCProsecutionHelper.thenProsecutionReceivedEventShouldBeRaised();
+
+        // same progression payload as a case created without the fields (reference data legislation)
+        initiateCCProsecutionHelper.verifyCourtProceedingsForCaseCreationHasBeenInitiated(caseUrn, expectedPayload);
+    }
+
+    private static List<String> initiateCourtProceedingsOffenceValues(final String caseUrn, final String field) {
+        await().timeout(35, TimeUnit.SECONDS)
+                .pollInterval(500, TimeUnit.MILLISECONDS)
+                .until(() -> findAll(postRequestedFor(urlMatching(PROGRESSION_INITIATE_COURT_PROCEEDINGS_URL))
+                        .withRequestBody(containing(caseUrn))).size(), is(1));
+        final String body = InitiateCCProsecutionHelper.getLastLoggedRequest(caseUrn);
+        return JsonPath.read(body, "$..offences[*]." + field);
     }
 
     @Test

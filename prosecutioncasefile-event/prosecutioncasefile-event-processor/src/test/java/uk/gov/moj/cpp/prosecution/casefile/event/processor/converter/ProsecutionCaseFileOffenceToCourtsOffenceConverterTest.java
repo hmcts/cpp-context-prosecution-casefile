@@ -359,6 +359,58 @@ public class ProsecutionCaseFileOffenceToCourtsOffenceConverterTest {
     }
 
     @Test
+    public void shouldUseSuppliedLegislationInsteadOfReferenceData() {
+        final uk.gov.justice.core.courts.Offence offence = convertSingleOffenceWithLegislation("Contrary to section 1 in accordance with X", "Yn groes i adran 1 yn unol ag X");
+
+        assertThat(offence.getOffenceLegislation(), is("Contrary to section 1 in accordance with X"));
+        assertThat(offence.getOffenceLegislationWelsh(), is("Yn groes i adran 1 yn unol ag X"));
+    }
+
+    @Test
+    public void shouldUseReferenceDataLegislationWhenNoneSupplied() {
+        final uk.gov.justice.core.courts.Offence offence = convertSingleOffenceWithLegislation(null, null);
+
+        assertThat(offence.getOffenceLegislation(), is("offenceLegalisation"));
+        assertThat(offence.getOffenceLegislationWelsh(), is("offenceLegalisationWelsh"));
+    }
+
+    @Test
+    public void shouldResolveEnglishAndWelshLegislationIndependently() {
+        final uk.gov.justice.core.courts.Offence onlyEnglish = convertSingleOffenceWithLegislation("Supplied English", null);
+        assertThat(onlyEnglish.getOffenceLegislation(), is("Supplied English"));
+        assertThat(onlyEnglish.getOffenceLegislationWelsh(), is("offenceLegalisationWelsh"));
+
+        final uk.gov.justice.core.courts.Offence onlyWelsh = convertSingleOffenceWithLegislation(null, "Supplied Welsh");
+        assertThat(onlyWelsh.getOffenceLegislation(), is("offenceLegalisation"));
+        assertThat(onlyWelsh.getOffenceLegislationWelsh(), is("Supplied Welsh"));
+    }
+
+    @Test
+    public void shouldTreatBlankSuppliedLegislationAsAbsent() {
+        final uk.gov.justice.core.courts.Offence offence = convertSingleOffenceWithLegislation("  ", "");
+
+        assertThat(offence.getOffenceLegislation(), is("offenceLegalisation"));
+        assertThat(offence.getOffenceLegislationWelsh(), is("offenceLegalisationWelsh"));
+    }
+
+    private uk.gov.justice.core.courts.Offence convertSingleOffenceWithLegislation(final String legislation, final String legislationWelsh) {
+        final ParamsVO paramsVO = new ParamsVO();
+        paramsVO.setReferenceDataVO(buildReferenceDataWithOffenceAndModeOfTrial(EITHER_WAY));
+
+        final List<Offence> offences = List.of(offence()
+                .withOffenceId(randomUUID())
+                .withOffenceCode("TVL-ABC")
+                .withOffenceSequenceNumber(1)
+                .withOffenceCommittedDate(LocalDate.now())
+                .withOffenceWording("offence wording")
+                .withOffenceLegislation(legislation)
+                .withOffenceLegislationWelsh(legislationWelsh)
+                .build());
+
+        return converter.convert(offences, paramsVO).get(0);
+    }
+
+    @Test
     public void shouldConvertOffencesWithCommittingCourtWhenCaseIsMccAndTrialAndCourtLocationExists() {
         final ReferenceDataVO referenceDataVO = buildReferenceDataWithOffenceAndModeOfTrial(EITHER_WAY);
         final String courtReceivedFromCode = "B01KR00";

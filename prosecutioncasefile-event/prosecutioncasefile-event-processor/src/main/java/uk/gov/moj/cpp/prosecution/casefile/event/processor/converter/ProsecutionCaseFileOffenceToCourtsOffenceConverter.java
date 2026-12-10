@@ -7,6 +7,7 @@ import static java.util.UUID.fromString;
 import static java.util.stream.Collectors.toList;
 import static org.apache.commons.collections.CollectionUtils.isNotEmpty;
 import static org.apache.commons.lang3.StringUtils.isEmpty;
+import static org.apache.commons.lang3.StringUtils.isNotBlank;
 import static org.apache.commons.lang3.StringUtils.isNotEmpty;
 import static org.slf4j.LoggerFactory.getLogger;
 import static uk.gov.justice.core.courts.CommittingCourt.committingCourt;
@@ -90,8 +91,8 @@ public class ProsecutionCaseFileOffenceToCourtsOffenceConverter implements Param
                 .withWording(offence.getOffenceWording())
                 .withWordingWelsh(offence.getOffenceWordingWelsh())
                 .withModeOfTrial(modeOfTrialDerived)
-                .withOffenceLegislation(getOffenceLegislation(offence.getOffenceCode(), referenceDataVO))
-                .withOffenceLegislationWelsh(getOffenceLegislationWelsh(offence.getOffenceCode(), referenceDataVO))
+                .withOffenceLegislation(getOffenceLegislation(offence, referenceDataVO))
+                .withOffenceLegislationWelsh(getOffenceLegislationWelsh(offence, referenceDataVO))
                 .withOffenceDateCode(offence.getOffenceDateCode())
                 .withCommittingCourt(getCommittingCourtFromReferenceData(paramsVO))
                 .withPlea(convertPlea(offence))
@@ -219,13 +220,19 @@ public class ProsecutionCaseFileOffenceToCourtsOffenceConverter implements Param
         return nonNull(date) ? date.toString() : null;
     }
 
-    private String getOffenceLegislation(String offenceCode, ReferenceDataVO referenceDataVO) {
-        final Optional<OffenceReferenceData> offenceReferenceData = getOffenceReferenceData(offenceCode, referenceDataVO);
+    private String getOffenceLegislation(final Offence offence, final ReferenceDataVO referenceDataVO) {
+        if (isNotBlank(offence.getOffenceLegislation())) {
+            return offence.getOffenceLegislation();
+        }
+        final Optional<OffenceReferenceData> offenceReferenceData = getOffenceReferenceData(offence.getOffenceCode(), referenceDataVO);
         return offenceReferenceData.map(OffenceReferenceData::getLegislation).orElse(null);
     }
 
-    private String getOffenceLegislationWelsh(String offenceCode, ReferenceDataVO referenceDataVO) {
-        final Optional<OffenceReferenceData> offenceReferenceData = getOffenceReferenceData(offenceCode, referenceDataVO);
+    private String getOffenceLegislationWelsh(final Offence offence, final ReferenceDataVO referenceDataVO) {
+        if (isNotBlank(offence.getOffenceLegislationWelsh())) {
+            return offence.getOffenceLegislationWelsh();
+        }
+        final Optional<OffenceReferenceData> offenceReferenceData = getOffenceReferenceData(offence.getOffenceCode(), referenceDataVO);
         return offenceReferenceData.map(OffenceReferenceData::getLegislationWelsh).orElse(null);
     }
 

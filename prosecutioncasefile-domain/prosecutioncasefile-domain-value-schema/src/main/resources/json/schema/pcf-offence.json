@@ -66,6 +66,16 @@
       "type": "string",
       "description": "Offence Title in Welsh"
     },
+    "offenceLegislation": {
+      "type": "string",
+      "description": "Offence legislation supplied by the caller (e.g. completed 'in accordance with' text). When present it is used instead of the reference data legislation",
+      "maxLength": 1000
+    },
+    "offenceLegislationWelsh": {
+      "type": "string",
+      "description": "Offence legislation in Welsh supplied by the caller. When present it is used instead of the reference data Welsh legislation",
+      "maxLength": 1000
+    },
     "statementOfFacts": {
       "type": "string",
       "description": "Statement of facts",

@@ -38,6 +38,8 @@
               "offenceCommittedDate": "2018-09-10",
               "offenceDateCode": 1,
               "offenceWording": "Duty not paid",
+              "offenceLegislation": "Contrary to section 1 in accordance with X",
+              "offenceLegislationWelsh": "Yn groes i adran 1 yn unol ag X",
               "chargeDate": "2015-04-04",
               "appliedCompensation": 200,
               "backDuty": "+340.30",

@@ -29,6 +29,7 @@ import uk.gov.moj.cpp.prosecution.casefile.command.api.service.ExistingCaseUrnSe
 import uk.gov.moj.cpp.prosecution.casefile.domain.GroupProsecutionList;
 import uk.gov.moj.cpp.prosecution.casefile.domain.GroupProsecutionWithReferenceData;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.CaseDetails;
+import uk.gov.moj.cpp.prosecution.casefile.json.schemas.Offence;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.OffenceReferenceData;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.ProsecutorsReferenceData;
 import uk.gov.moj.cpp.prosecution.casefile.refdata.defendant.DefendantRefDataEnricher;
@@ -112,6 +113,9 @@ class InitiateGroupProsecutionApiTest {
         assertThat(groupProsecutionDetailsEnvelope.payload().getGroupProsecutionWithReferenceDataList().get(0).getGroupProsecution().getDefendants().size(), is(1));
         assertThat(groupProsecutionDetailsEnvelope.payload().getGroupProsecutionWithReferenceDataList().get(0).getGroupProsecution().getCaseDetails().getPoliceSystemId(), is(POLICE_SYSTEM_ID));
         assertThat(groupProsecutionDetailsEnvelope.payload().getExternalId(), is(notNullValue()));
+        final Offence offence = groupProsecutionDetailsEnvelope.payload().getGroupProsecutionWithReferenceDataList().get(0).getGroupProsecution().getDefendants().get(0).getOffences().get(0);
+        assertThat(offence.getOffenceLegislation(), is("Contrary to section 1 in accordance with X"));
+        assertThat(offence.getOffenceLegislationWelsh(), is("Yn groes i adran 1 yn unol ag X"));
     }
 
     @Test

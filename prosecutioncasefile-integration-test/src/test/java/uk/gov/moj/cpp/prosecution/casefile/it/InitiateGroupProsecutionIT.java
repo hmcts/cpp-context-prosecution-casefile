@@ -204,6 +204,20 @@ public class InitiateGroupProsecutionIT extends BaseIT {
         initiateGroupProsecutionHelper.verifyInitiateCourtProceedingsForGroupCasesCommand(caseId1.toString());
     }
 
+    @Test
+    void shouldUseSuppliedOffenceLegislationOnGroupCasesSummonsDocument() {
+        final String legislation = "Contrary to section 1 in accordance with Regulation X";
+        final String payload = replaceValues(readFile(CIVIL_GROUP_PROSECUTION_WITHOUT_PAYMENT_REFERENCE), "S") //"S" = SUMMONS
+                .replace("\"offenceWording\": \"TV Licence not paid\",",
+                        "\"offenceWording\": \"TV Licence not paid\",\n\"offenceLegislation\": \"" + legislation + "\",");
+        final InitiateGroupProsecutionHelper initiateGroupProsecutionHelper = new InitiateGroupProsecutionHelper();
+
+        initiateGroupProsecutionHelper.initiateGroupProsecution(payload);
+        initiateGroupProsecutionHelper.thenPrivateGroupCasesParkedForApprovalEventShouldBeRaised();
+
+        initiateGroupProsecutionHelper.verifyGroupCasesSummonsDocumentHasLegislation(legislation);
+    }
+
     // paymentReference is optional for civil bulk cases, the same as for a single civil case
     @Test
     void shouldInitiateCourtProceedingsForApplicationWithOutstandingFeeWhenPaymentReferenceIsNotPassed() {

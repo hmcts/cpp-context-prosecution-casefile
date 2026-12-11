@@ -67,11 +67,42 @@ class GroupCasesSummonsTemplateHelperTest {
         assertThat(templatePayload.getString("feeReference"), is(PAYMENT_REFERENCE));
     }
 
+    @Test
+    void shouldUseSuppliedOffenceLegislationInsteadOfReferenceData() {
+        final GroupProsecutionWithReferenceData masterCase = createMasterCase(null, null, true, "Supplied legislation");
+
+        final JsonObject templatePayload = createTemplatePayload(createGroupProsecutionList(masterCase), masterCase);
+
+        assertThat(templatePayload.getString("legislation"), is("Supplied legislation"));
+    }
+
+    @Test
+    void shouldUseReferenceDataLegislationWhenOffenceLegislationNotSupplied() {
+        final GroupProsecutionWithReferenceData masterCase = createMasterCase(null, null, true, null);
+
+        final JsonObject templatePayload = createTemplatePayload(createGroupProsecutionList(masterCase), masterCase);
+
+        assertThat(templatePayload.getString("legislation"), is("Legislation"));
+    }
+
+    @Test
+    void shouldUseReferenceDataLegislationWhenSuppliedOffenceLegislationIsBlank() {
+        final GroupProsecutionWithReferenceData masterCase = createMasterCase(null, null, true, " ");
+
+        final JsonObject templatePayload = createTemplatePayload(createGroupProsecutionList(masterCase), masterCase);
+
+        assertThat(templatePayload.getString("legislation"), is("Legislation"));
+    }
+
     private static GroupProsecutionList createGroupProsecutionList(final GroupProsecutionWithReferenceData masterCase) {
         return new GroupProsecutionList(singletonList(masterCase));
     }
 
     private static GroupProsecutionWithReferenceData createMasterCase(final String paymentReference, final String feeStatus, final boolean isCivil) {
+        return createMasterCase(paymentReference, feeStatus, isCivil, null);
+    }
+
+    private static GroupProsecutionWithReferenceData createMasterCase(final String paymentReference, final String feeStatus, final boolean isCivil, final String offenceLegislation) {
         return new GroupProsecutionWithReferenceData(
                 GroupProsecution.groupProsecution()
                         .withIsGroupMaster(true)
@@ -96,6 +127,7 @@ class GroupCasesSummonsTemplateHelperTest {
                                 .withOffences(singletonList(Offence.offence()
                                         .withOffenceWording("Offence Wording")
                                         .withOffenceCode("Offence Code")
+                                        .withOffenceLegislation(offenceLegislation)
                                         .withReferenceData(OffenceReferenceData.offenceReferenceData()
                                                 .withTitle("Offence Title")
                                                 .withLegislation("Legislation")

@@ -238,6 +238,22 @@ public class InitiateGroupProsecutionHelper extends AbstractTestHelper {
         }
     }
 
+    public void verifyGroupCasesSummonsDocumentHasLegislation(final String expectedLegislation) {
+        try {
+            waitAtMost(Duration.ONE_MINUTE).until(() ->
+                    findAll(postRequestedFor(urlPathMatching(DocumentGeneratorStub.PATH)))
+                            .stream()
+                            .map(LoggedRequest::getBodyAsString)
+                            .map(JSONObject::new)
+                            .map(request -> request.optJSONObject("templatePayload"))
+                            .filter(Objects::nonNull)
+                            .anyMatch(templatePayload -> expectedLegislation.equals(templatePayload.optString("legislation")))
+            );
+        } catch (Exception e) {
+            throw new AssertionError("verifyGroupCasesSummonsDocumentHasLegislation failed with: " + e);
+        }
+    }
+
     public void verifyInitiateCourtProceedingsForGroupCasesCommandHasInitialFee(final String caseId, final String expectedFeeStatus, final String expectedPaymentReference) {
         final JSONObject prosecutionCase = findProsecutionCase(getInitiateCourtProceedingsForGroupCasesCommandPayload(caseId), caseId);
         final JSONArray civilFees = prosecutionCase.getJSONArray("civilFees");

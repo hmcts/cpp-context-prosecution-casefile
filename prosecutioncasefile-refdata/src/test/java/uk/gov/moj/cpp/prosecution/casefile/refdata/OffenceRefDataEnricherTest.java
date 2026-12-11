@@ -72,6 +72,21 @@ public class OffenceRefDataEnricherTest {
     }
 
     @Test
+    public void shouldKeepSuppliedOffenceLegislationWhenEnriching() {
+        final Offence offence = Offence.offence().withOffenceCode("cjsOffenceCode")
+                .withOffenceLegislation("Contrary to section 1 in accordance with X")
+                .withOffenceLegislationWelsh("Yn groes i adran 1 yn unol ag X")
+                .build();
+        final DefendantsWithReferenceData defendantsWithReferenceData = getMockDefendantsWithReferenceData(offence, null);
+
+        offenceDataRefDataEnricher.enrich(defendantsWithReferenceData);
+
+        final Offence enriched = defendantsWithReferenceData.getDefendants().get(0).getOffences().get(0);
+        assertThat(enriched.getOffenceLegislation(), is("Contrary to section 1 in accordance with X"));
+        assertThat(enriched.getOffenceLegislationWelsh(), is("Yn groes i adran 1 yn unol ag X"));
+    }
+
+    @Test
     public void shouldPopulateOffenceRefDataWithCustomOffenceLocationForDVLAProsecutorWhenEmpty() {
         final DefendantsWithReferenceData defendantsWithReferenceData = getMockDefendantsWithReferenceDataWithCivilFlag(buildOffenceWithEmptyOffenceLocation(), "DVLA");
         offenceDataRefDataEnricher.enrich(defendantsWithReferenceData);

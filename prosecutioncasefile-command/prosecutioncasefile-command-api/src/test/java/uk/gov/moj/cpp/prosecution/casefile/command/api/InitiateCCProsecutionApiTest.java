@@ -465,6 +465,25 @@ public class InitiateCCProsecutionApiTest {
     }
 
     @Test
+    void shouldCarrySuppliedOffenceLegislationThroughToReceiveCommand() {
+        final Offence offence = offence().withOffenceLocation("My Location")
+                .withOffenceLegislation("Contrary to section 1 in accordance with X")
+                .withOffenceLegislationWelsh("Yn groes i adran 1 yn unol ag X")
+                .build();
+        final Defendant defendant = defendant().withOffences(ImmutableList.of(offence)).withAddress(Address.address().build()).build();
+        final Envelope<InitiateProsecution> envelope = envelope(caseProsecution(defendant, DVLA_PROSECUTOR, null, null));
+        when(caseDetailsEnrichmentService.enrichCaseDetails(any(), any())).thenReturn(caseDetails);
+        when(referenceDataQueryService.getProsecutorsByOuCode(any(), any())).thenReturn(new ProsecutorsReferenceData.Builder().withShortName("OWTW").build());
+
+        initiateCCProsecutionApi.initiateCCProsecution(envelope);
+
+        verify(sender).send(envelopeArgumentCaptor.capture());
+        final Offence actualOffence = envelopeArgumentCaptor.getValue().payload().getProsecution().getDefendants().get(0).getOffences().get(0);
+        assertThat(actualOffence.getOffenceLegislation(), is("Contrary to section 1 in accordance with X"));
+        assertThat(actualOffence.getOffenceLegislationWelsh(), is("Yn groes i adran 1 yn unol ag X"));
+    }
+
+    @Test
     void shouldLeaveOffenceLocationAsIsWhenProsecutingAuthorityIsNonDVLA() {
         final Offence offence = offence().withOffenceLocation("Canada").build();
         final Defendant defendant = defendant().withOffences(ImmutableList.of(offence)).withAddress(Address.address().build()).build();

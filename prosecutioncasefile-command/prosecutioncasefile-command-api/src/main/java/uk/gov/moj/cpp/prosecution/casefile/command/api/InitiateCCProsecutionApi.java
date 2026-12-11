@@ -268,6 +268,8 @@ public class InitiateCCProsecutionApi {
                 .withOffenceSequenceNumber(offence.getOffenceSequenceNumber())
                 .withOffenceTitle(offence.getOffenceTitle())
                 .withOffenceTitleWelsh(offence.getOffenceTitleWelsh())
+                .withOffenceLegislation(offence.getOffenceLegislation())
+                .withOffenceLegislationWelsh(offence.getOffenceLegislationWelsh())
                 .withOffenceWording(offence.getOffenceWording())
                 .withOffenceWordingWelsh(offence.getOffenceWordingWelsh())
                 .withOtherPartyVictim(offence.getOtherPartyVictim())

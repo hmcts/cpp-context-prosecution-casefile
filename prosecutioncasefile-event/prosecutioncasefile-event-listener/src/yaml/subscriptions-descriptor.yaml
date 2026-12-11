@@ -26,6 +26,9 @@ subscriptions_descriptor:
         - name: prosecutioncasefile.events.prosecution-defendants-added
           schema_uri: http://moj.gov.uk/cpp/json/schemas/prosecutioncasefile/events/prosecution-defendants-added.json
 
+        - name: prosecutioncasefile.events.migrated-case-recorded
+          schema_uri: http://moj.gov.uk/cps/prosecutioncasefile/domain/event/migrated-case-recorded.json
+
         - name: prosecutioncasefile.events.case-validation-failed
           schema_uri: http://moj.gov.uk/cpp/json/schemas/prosecutioncasefile/events/case-validation-failed.json
 

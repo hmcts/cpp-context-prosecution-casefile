@@ -14,9 +14,10 @@ import org.apache.deltaspike.data.api.Repository;
 @Repository
 public interface CaseDetailsRepository extends EntityRepository<CaseDetails, UUID> {
 
-    @Query(value = "FROM CaseDetails cd WHERE cd.prosecutionCaseReference = :prosecutionCaseReference")
+    // a migrated case was never received by this context, so it is not found by its reference
+    @Query(value = "FROM CaseDetails cd WHERE cd.prosecutionCaseReference = :prosecutionCaseReference AND cd.migrationSourceSystemName IS NULL")
     CaseDetails findCaseDetailsByProsecutionCaseReference(@QueryParam("prosecutionCaseReference") final String prosecutionCaseReference);
 
-    @Query(value = "FROM CaseDetails cd WHERE cd.prosecutionCaseReference in (:prosecutionCaseReferences) ")
+    @Query(value = "FROM CaseDetails cd WHERE cd.prosecutionCaseReference in (:prosecutionCaseReferences) AND cd.migrationSourceSystemName IS NULL")
     List<CaseDetails> findAllCaseDetailsByProsecutionCaseReferences(@QueryParam("prosecutionCaseReferences") final Collection<String> caseIds);
 }

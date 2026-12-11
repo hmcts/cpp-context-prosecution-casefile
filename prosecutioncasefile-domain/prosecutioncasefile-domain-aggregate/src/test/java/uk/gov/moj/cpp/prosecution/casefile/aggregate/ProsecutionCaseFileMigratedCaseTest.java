@@ -1,6 +1,7 @@
 package uk.gov.moj.cpp.prosecution.casefile.aggregate;
 
 import static java.util.Arrays.asList;
+import static java.util.Collections.singletonList;
 import static java.util.UUID.randomUUID;
 import static java.util.stream.Collectors.toList;
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -17,6 +18,7 @@ import static uk.gov.moj.cpp.prosecution.casefile.json.schemas.Channel.MCC;
 import static uk.gov.moj.cpp.prosecution.casefile.json.schemas.DocumentTypeAccessReferenceData.documentTypeAccessReferenceData;
 import static uk.gov.moj.cpp.prosecution.casefile.json.schemas.Material.material;
 import static uk.gov.moj.cpp.prosecution.casefile.json.schemas.MigratedCaseDefendant.migratedCaseDefendant;
+import static uk.gov.moj.cpp.prosecution.casefile.json.schemas.MigratedCaseOffence.migratedCaseOffence;
 import static uk.gov.moj.cpp.prosecution.casefile.json.schemas.Prosecution.prosecution;
 
 import uk.gov.moj.cpp.prosecution.casefile.DocumentDetails;
@@ -25,6 +27,7 @@ import uk.gov.moj.cpp.prosecution.casefile.json.schemas.Defendant;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.DocumentCategory;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.Material;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.MigratedCaseDefendant;
+import uk.gov.moj.cpp.prosecution.casefile.json.schemas.Offence;
 import uk.gov.moj.cpp.prosecution.casefile.service.ReferenceDataQueryService;
 import uk.gov.moj.cps.prosecutioncasefile.domain.event.CaseDocumentReviewRequired;
 import uk.gov.moj.cps.prosecutioncasefile.domain.event.CaseReferredToCourtRecorded;
@@ -33,9 +36,11 @@ import uk.gov.moj.cps.prosecutioncasefile.domain.event.MaterialAdded;
 import uk.gov.moj.cps.prosecutioncasefile.domain.event.MaterialRejected;
 import uk.gov.moj.cps.prosecutioncasefile.domain.event.MigratedCaseRecorded;
 
+import java.time.LocalDate;
 import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -77,8 +82,7 @@ class ProsecutionCaseFileMigratedCaseTest {
 
     @Test
     void recordMigratedCase_freshCase_should_emitMigratedCaseRecordedAndAcceptCase() {
-        final List<Object> events = prosecutionCaseFile
-                .recordMigratedCase(caseId, REFERENCE, LIBRA, LIBRA_CASE_ID, defendants)
+        final List<Object> events = recordMigratedCase(defendants)
                 .collect(toList());
 
         assertThat(events, hasSize(1));
@@ -113,10 +117,9 @@ class ProsecutionCaseFileMigratedCaseTest {
 
     @Test
     void recordMigratedCase_alreadyRecorded_should_emitNothing() {
-        prosecutionCaseFile.recordMigratedCase(caseId, REFERENCE, LIBRA, LIBRA_CASE_ID, defendants).collect(toList());
+        recordMigratedCase(defendants).toList();
 
-        final List<Object> events = prosecutionCaseFile
-                .recordMigratedCase(caseId, REFERENCE, LIBRA, LIBRA_CASE_ID, defendants)
+        final List<Object> events = recordMigratedCase(defendants)
                 .collect(toList());
 
         assertThat(events, is(empty()));
@@ -129,8 +132,7 @@ class ProsecutionCaseFileMigratedCaseTest {
                 .withReferralReasonId(randomUUID())
                 .build());
 
-        final List<Object> events = prosecutionCaseFile
-                .recordMigratedCase(caseId, REFERENCE, LIBRA, LIBRA_CASE_ID, defendants)
+        final List<Object> events = recordMigratedCase(defendants)
                 .collect(toList());
 
         assertThat(events, is(empty()));
@@ -156,8 +158,7 @@ class ProsecutionCaseFileMigratedCaseTest {
                         .build()))
                 .build());
 
-        final List<Object> events = prosecutionCaseFile
-                .recordMigratedCase(caseId, REFERENCE, LIBRA, LIBRA_CASE_ID, defendants)
+        final List<Object> events = recordMigratedCase(defendants)
                 .collect(toList());
 
         assertThat(events, is(empty()));
@@ -171,7 +172,7 @@ class ProsecutionCaseFileMigratedCaseTest {
     void addIdpcCaseMaterial_twoRecordedDefendantsWithSameNames_should_raiseMatchPendingNotFail() {
         final UUID firstJaneDoeId = randomUUID();
         final UUID secondJaneDoeId = randomUUID();
-        prosecutionCaseFile.recordMigratedCase(caseId, REFERENCE, LIBRA, LIBRA_CASE_ID, asList(
+        recordMigratedCase(asList(
                 migratedCaseDefendant().withId(firstJaneDoeId).withFirstName("Jane").withLastName("Doe").build(),
                 migratedCaseDefendant().withId(secondJaneDoeId).withFirstName("Jane").withLastName("Doe").build()))
                 .collect(toList());
@@ -213,7 +214,7 @@ class ProsecutionCaseFileMigratedCaseTest {
 
     @Test
     void addCpsMaterial_defendantLevelMatchedByAsn_should_addMaterialForThatDefendant() {
-        prosecutionCaseFile.recordMigratedCase(caseId, REFERENCE, LIBRA, LIBRA_CASE_ID, asList(
+        recordMigratedCase(asList(
                 migratedCaseDefendant()
                         .withId(personDefendantId)
                         .withAsn("ASN-0001")
@@ -253,8 +254,55 @@ class ProsecutionCaseFileMigratedCaseTest {
         assertThat(firstAdded.getMaterial().getFileStoreId().equals(secondAdded.getMaterial().getFileStoreId()), is(false));
     }
 
+    @Test
+    void recordMigratedCase_defendantWithOffencesAndDateOfBirth_should_holdThemOnTheDefendant() {
+        final UUID offenceId = randomUUID();
+        recordMigratedCase(singletonList(migratedCaseDefendant()
+                .withId(personDefendantId)
+                .withFirstName("Jane")
+                .withLastName("Doe")
+                .withDateOfBirth(LocalDate.of(1980, 5, 17))
+                .withOffences(singletonList(migratedCaseOffence()
+                        .withOffenceId(offenceId)
+                        .withOffenceCode("TFL001")
+                        .withOffenceSequenceNumber(1)
+                        .withOffenceWording("No Travel Card")
+                        .withOffenceCommittedDate(LocalDate.of(2018, 1, 1))
+                        .withChargeDate(LocalDate.of(2018, 1, 2))
+                        .build()))
+                .build())).toList();
+
+        final Defendant person = prosecutionCaseFile.getDefendants().get(0);
+        assertThat(person.getIndividual().getSelfDefinedInformation().getDateOfBirth(), is(LocalDate.of(1980, 5, 17)));
+        assertThat(person.getOffences(), hasSize(1));
+        final Offence offence = person.getOffences().get(0);
+        assertThat(offence.getOffenceId(), is(offenceId));
+        assertThat(offence.getOffenceCode(), is("TFL001"));
+        assertThat(offence.getOffenceSequenceNumber(), is(1));
+        assertThat(offence.getOffenceWording(), is("No Travel Card"));
+        assertThat(offence.getOffenceCommittedDate(), is(LocalDate.of(2018, 1, 1)));
+        assertThat(offence.getChargeDate(), is(LocalDate.of(2018, 1, 2)));
+    }
+
+    @Test
+    void recordMigratedCase_defendantWithoutOffences_should_holdAnEmptyOffenceList() {
+        recordMigratedCase(defendants).toList();
+
+        assertThat(prosecutionCaseFile.getDefendants().get(0).getOffences(), is(empty()));
+    }
+
+    private Stream<Object> recordMigratedCase(final List<MigratedCaseDefendant> migratedDefendants) {
+        return prosecutionCaseFile.recordMigratedCase(MigratedCaseRecorded.migratedCaseRecorded()
+                .withCaseId(caseId)
+                .withProsecutionCaseReference(REFERENCE)
+                .withMigrationSourceSystemName(LIBRA)
+                .withMigrationSourceSystemCaseIdentifier(LIBRA_CASE_ID)
+                .withDefendants(migratedDefendants)
+                .build());
+    }
+
     private void recordLibraCase() {
-        prosecutionCaseFile.recordMigratedCase(caseId, REFERENCE, LIBRA, LIBRA_CASE_ID, defendants).collect(toList());
+        recordMigratedCase(defendants).toList();
     }
 
     private List<Object> addCpsMaterial(final String section, final String prosecutorDefendantId) {

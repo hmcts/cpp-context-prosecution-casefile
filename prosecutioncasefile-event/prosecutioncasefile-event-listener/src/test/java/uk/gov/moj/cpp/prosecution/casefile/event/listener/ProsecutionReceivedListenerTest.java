@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -50,6 +51,7 @@ import uk.gov.moj.cpp.prosecution.casefile.event.ProsecutionDefendantsAdded;
 import uk.gov.moj.cpp.prosecution.casefile.event.SjpValidationFailed;
 import uk.gov.moj.cpp.prosecution.casefile.event.SpiProsecutionDefendantsAdded;
 import uk.gov.moj.cpp.prosecution.casefile.event.listener.converter.DefendantToDefendantDetails;
+import uk.gov.moj.cpp.prosecution.casefile.event.listener.converter.MigratedCaseRecordedToProsecution;
 import uk.gov.moj.cpp.prosecution.casefile.event.listener.converter.ProsecutionReceivedToCase;
 import uk.gov.moj.cpp.prosecution.casefile.event.listener.model.ErrorCaseDetails;
 import uk.gov.moj.cpp.prosecution.casefile.event.listener.model.ErrorDefendantDetails;
@@ -69,6 +71,7 @@ import uk.gov.moj.cpp.prosecutioncasefile.persistence.repository.BusinessValidat
 import uk.gov.moj.cpp.prosecutioncasefile.persistence.repository.BusinessValidationErrorRepository;
 import uk.gov.moj.cpp.prosecutioncasefile.persistence.repository.CaseDetailsRepository;
 import uk.gov.moj.cpp.prosecutioncasefile.persistence.repository.ResolvedCasesRepository;
+import uk.gov.moj.cps.prosecutioncasefile.domain.event.MigratedCaseRecorded;
 import uk.gov.moj.cps.prosecutioncasefile.domain.event.ResolvedCase;
 
 import java.time.LocalDate;
@@ -131,6 +134,9 @@ public class ProsecutionReceivedListenerTest {
 
     @Mock
     private DefendantToDefendantDetails defendantToDefendantDetails;
+
+    @Mock
+    private MigratedCaseRecordedToProsecution migratedCaseRecordedToProsecution;
 
     @Mock
     private Envelope<CcCaseReceived> ccCaseReceivedEnvelope;
@@ -415,6 +421,39 @@ public class ProsecutionReceivedListenerTest {
         verify(businessValidationErrorRepository, times(2)).deleteByDefendantId(any());
         verify(businessValidationErrorRepository).deleteByDefendantId(fromString(caseDetails.getDefendants().iterator().next().getDefendantId()));
         verify(businessValidationErrorRepository).deleteByDefendantId(fromString(prosecutionDefendants.getDefendants().get(0).getId()));
+    }
+
+    @Test
+    public void prosecutionDefendantsAddedReceived_caseNotInViewstore_should_clearErrorsForAddedDefendantsWithoutFailing() {
+        final ProsecutionDefendantsAdded prosecutionDefendants = constructProsecutionDefendantsAdded(SPI);
+        final Envelope<ProsecutionDefendantsAdded> envelope = envelopeFrom(metadataWithDefaults(), prosecutionDefendants);
+        when(caseDetailsRepository.findBy(prosecutionDefendants.getCaseId())).thenReturn(null);
+        when(businessValidationErrorRepository.findByCaseId(prosecutionDefendants.getCaseId())).thenReturn(Collections.emptyList());
+
+        prosecutionReceivedListener.prosecutionDefendantsAddedReceived(envelope);
+
+        verify(businessValidationErrorRepository).deleteByDefendantId(fromString(prosecutionDefendants.getDefendants().get(0).getId()));
+        verify(businessValidationErrorCaseDetailsRepository).deleteByCaseId(prosecutionDefendants.getCaseId());
+        verify(caseDetailsRepository, never()).save(any());
+        verifyNoInteractions(defendantToDefendantDetails);
+    }
+
+    @Test
+    public void migratedCaseRecorded_should_saveTheCaseWithItsDefendantsToTheViewstore() {
+        final MigratedCaseRecorded migratedCaseRecorded = MigratedCaseRecorded.migratedCaseRecorded()
+                .withCaseId(caseId)
+                .withProsecutionCaseReference("20GD0001234")
+                .withMigrationSourceSystemName("LIBRA")
+                .withDefendants(emptyList())
+                .build();
+        final Prosecution prosecution = createProsecution();
+        when(migratedCaseRecordedToProsecution.convert(migratedCaseRecorded)).thenReturn(prosecution);
+        when(prosecutionReceivedToCaseConverter.convert(prosecution)).thenReturn(caseDetails);
+
+        prosecutionReceivedListener.migratedCaseRecorded(envelopeFrom(metadataWithDefaults(), migratedCaseRecorded));
+
+        verify(caseDetails).setMigrationSourceSystemName("LIBRA");
+        verify(caseDetailsRepository).save(caseDetails);
     }
 
     @Test

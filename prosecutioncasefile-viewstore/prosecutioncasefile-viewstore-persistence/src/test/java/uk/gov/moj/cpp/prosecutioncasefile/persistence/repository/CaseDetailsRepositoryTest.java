@@ -1,6 +1,7 @@
 package uk.gov.moj.cpp.prosecutioncasefile.persistence.repository;
 
 import static java.util.Arrays.asList;
+import static java.util.Collections.emptySet;
 import static org.hamcrest.CoreMatchers.notNullValue;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.equalTo;
@@ -30,6 +31,7 @@ import java.util.UUID;
 import javax.inject.Inject;
 import javax.persistence.NoResultException;
 
+import org.apache.commons.lang3.RandomStringUtils;
 import org.apache.deltaspike.testcontrol.api.junit.CdiTestRunner;
 import org.junit.Ignore;
 import org.junit.Test;
@@ -111,6 +113,57 @@ public class CaseDetailsRepositoryTest {
 
         final NoResultException expectedException = assertThrows(NoResultException.class, () ->caseDetailsRepository.findCaseDetailsByProsecutionCaseReference(INVALID_PROSECUTOR_CASE_REFERENCE));
         assertThat(expectedException.getMessage(), is("No entity found for query"));
+    }
+
+    @Test
+    public void shouldFindOnlyTheCaseNotMigratedWhenAMigratedCaseHasTheSameProsecutionCaseReference() {
+        final String reference = RandomStringUtils.secure().nextAlphanumeric(10);
+        final CaseDetails caseDetails = caseDetails(reference, null);
+        caseDetailsRepository.save(caseDetails);
+        caseDetailsRepository.save(caseDetails(reference, "LIBRA"));
+
+        final CaseDetails found = caseDetailsRepository.findCaseDetailsByProsecutionCaseReference(reference);
+
+        assertThat(found.getCaseId(), equalTo(caseDetails.getCaseId()));
+    }
+
+    @Test
+    public void shouldNotFindMigratedCaseByProsecutionCaseReference() {
+        final String reference = RandomStringUtils.secure().nextAlphanumeric(10);
+        caseDetailsRepository.save(caseDetails(reference, "LIBRA"));
+
+        assertThrows(NoResultException.class, () -> caseDetailsRepository.findCaseDetailsByProsecutionCaseReference(reference));
+    }
+
+    @Test
+    public void shouldNotFindMigratedCaseByProsecutionCaseReferences() {
+        final String reference = RandomStringUtils.secure().nextAlphanumeric(10);
+        final String migratedOnlyReference = RandomStringUtils.secure().nextAlphanumeric(10);
+        final CaseDetails caseDetails = caseDetails(reference, null);
+        caseDetailsRepository.save(caseDetails);
+        caseDetailsRepository.save(caseDetails(reference, "LIBRA"));
+        caseDetailsRepository.save(caseDetails(migratedOnlyReference, "LIBRA"));
+
+        final List<CaseDetails> found = caseDetailsRepository.findAllCaseDetailsByProsecutionCaseReferences(asList(reference, migratedOnlyReference));
+
+        assertThat(found.size(), is(1));
+        assertThat(found.get(0).getCaseId(), equalTo(caseDetails.getCaseId()));
+    }
+
+    @Test
+    public void shouldFindMigratedCaseByCaseId() {
+        final CaseDetails migratedCase = caseDetails(RandomStringUtils.secure().nextAlphanumeric(10), "LIBRA");
+        caseDetailsRepository.save(migratedCase);
+
+        final CaseDetails found = caseDetailsRepository.findBy(migratedCase.getCaseId());
+
+        assertThat(found.getMigrationSourceSystemName(), is("LIBRA"));
+    }
+
+    private static CaseDetails caseDetails(final String prosecutionCaseReference, final String migrationSourceSystemName) {
+        final CaseDetails caseDetails = new CaseDetails(UUID.randomUUID(), prosecutionCaseReference, null, null, null, emptySet(), null);
+        caseDetails.setMigrationSourceSystemName(migrationSourceSystemName);
+        return caseDetails;
     }
 
     private void assertCaseDetailsMatch(final CaseDetails caseDetails, final CaseDetails caseDetailsSvd) {

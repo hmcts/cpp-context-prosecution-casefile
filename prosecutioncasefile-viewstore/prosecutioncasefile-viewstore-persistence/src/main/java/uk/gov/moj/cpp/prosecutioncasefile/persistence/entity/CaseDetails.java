@@ -48,6 +48,10 @@ public class CaseDetails implements Serializable {
     @Column(name = "originating_organisation")
     private String originatingOrganisation;
 
+    // set only for a case migrated from another system (e.g. LIBRA) that this context never received
+    @Column(name = "migration_source_system_name")
+    private String migrationSourceSystemName;
+
     public CaseDetails() {
 
     }
@@ -106,6 +110,14 @@ public class CaseDetails implements Serializable {
 
     public void setOriginatingOrganisation(final String originatingOrganisation) {
         this.originatingOrganisation = originatingOrganisation;
+    }
+
+    public String getMigrationSourceSystemName() {
+        return migrationSourceSystemName;
+    }
+
+    public void setMigrationSourceSystemName(final String migrationSourceSystemName) {
+        this.migrationSourceSystemName = migrationSourceSystemName;
     }
 
     @SuppressWarnings("squid:S2384")

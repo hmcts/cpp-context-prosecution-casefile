@@ -15,6 +15,15 @@
     "migrationSourceSystemCaseIdentifier": {
       "type": "string"
     },
+    "initiationCode": {
+      "type": "string"
+    },
+    "originatingOrganisation": {
+      "type": "string"
+    },
+    "prosecutor": {
+      "$ref": "http://cpp.moj.gov.uk/prosecution/casefile/json/schemas/prosecutor.json"
+    },
     "defendants": {
       "type": "array",
       "items": {

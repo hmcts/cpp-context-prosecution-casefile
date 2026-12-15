@@ -44,6 +44,10 @@
     },
     "summonsApprovedOutcome": {
       "$ref": "http://justice.gov.uk/core/courts/summonsApprovedOutcome.json"
+    },
+    "courtApplicationPayment": {
+      "description": "Fee details of the approved summons application, including edits made before approval. Civil groups only",
+      "$ref": "http://justice.gov.uk/core/courts/courtApplicationPayment.json"
     }
   },
   "required": [

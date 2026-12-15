@@ -511,6 +511,35 @@ public class InitiateGroupProsecutionIT extends BaseIT {
         }
     }
 
+    @Test
+    void shouldUseFeeDetailsEditedOnSummonsApplicationForAllGroupCasesWhenCivilGroupSummonsApplicationApproved() {
+        final InitiateGroupProsecutionHelper initiateGroupProsecutionHelper = parkCivilGroupForSummonsApplicationApproval();
+
+        final UUID applicationId = randomUUID();
+        stubForQueryApplication(applicationId, true, "{\"feeStatus\": \"PAYMENT_UNDERTAKING_MADE\", \"paymentReference\": \"Paid123\", "
+                + "\"contestedFeeStatus\": \"SATISFIED\", \"contestedPaymentReference\": \"ContPaid123\"}");
+        sendPublicEventCourtApplicationSummonsApproved(caseId1, applicationId, "prosecutor@example.com");
+
+        final JsonObject groupCasesReceived = initiateGroupProsecutionHelper.thenPrivateGroupCasesReceivedEventShouldBeRaised().payloadAsJsonObject();
+        assertThat(groupCasesReceived.getJsonObject("courtApplicationPayment").getString("paymentReference"), is("Paid123"));
+
+        final JSONArray prosecutionCases = initiateGroupProsecutionHelper.getInitiateCourtProceedingsForGroupCasesCommandPayload(caseId1.toString())
+                .getJSONObject("courtReferral")
+                .getJSONArray("prosecutionCases");
+        assertThat(prosecutionCases.length() > 1, is(true));
+        for (int i = 0; i < prosecutionCases.length(); i++) {
+            final JSONArray civilFees = prosecutionCases.getJSONObject(i).getJSONArray("civilFees");
+            final JSONObject initialFee = civilFees.getJSONObject(0);
+            final JSONObject contestedFee = civilFees.getJSONObject(1);
+            assertThat(initialFee.getString("feeType"), is("INITIAL"));
+            assertThat(initialFee.getString("feeStatus"), is("PAYMENT_UNDERTAKING_MADE"));
+            assertThat(initialFee.getString("paymentReference"), is("Paid123"));
+            assertThat(contestedFee.getString("feeType"), is("CONTESTED"));
+            assertThat(contestedFee.getString("feeStatus"), is("SATISFIED"));
+            assertThat(contestedFee.getString("paymentReference"), is("ContPaid123"));
+        }
+    }
+
     private InitiateGroupProsecutionHelper parkCivilGroupForSummonsApplicationApproval() {
         final String payload = replaceValues(readFile("command-json/prosecutioncasefile.command.initiate-group-prosecution.json"), "S"); //"S" = SUMMONS
         final InitiateGroupProsecutionHelper initiateGroupProsecutionHelper = new InitiateGroupProsecutionHelper();

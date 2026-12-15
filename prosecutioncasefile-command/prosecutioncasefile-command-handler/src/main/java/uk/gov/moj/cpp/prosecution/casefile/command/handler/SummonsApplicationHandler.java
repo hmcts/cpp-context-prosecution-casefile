@@ -12,6 +12,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import uk.gov.justice.core.courts.CourtApplication;
+import uk.gov.justice.core.courts.CourtApplicationPayment;
 import uk.gov.justice.core.courts.SummonsApprovedOutcome;
 import uk.gov.justice.services.core.annotation.Handles;
 import uk.gov.justice.services.core.annotation.ServiceComponent;
@@ -80,8 +81,10 @@ public class SummonsApplicationHandler extends BaseProsecutionCaseFileHandler {
             final GroupProsecutionCaseFile groupProsecutionCaseFile = aggregateService.get(eventStreamForGroupCases, GroupProsecutionCaseFile.class);
             // only civil groups need the outcome, for the bulk civil summons notification to the prosecutor
             final SummonsApprovedOutcome summonsApprovedOutcome = TRUE.equals(isCivil) ? commandPayload.getSummonsApprovedOutcome() : null;
+            // civil only: the application's fee details as approved, so fee edits made before approval reach the group cases (CAD-2025)
+            final CourtApplicationPayment courtApplicationPayment = TRUE.equals(isCivil) ? summonsApplication.getCourtApplicationPayment() : null;
             final Stream<Object> events = groupProsecutionCaseFile.approveGroupProsecution(newArrayList(groupCasesReferenceDataEnrichers.iterator()), newArrayList(defendantRefDataEnrichers.iterator()),
-                    summonsApprovedOutcome);
+                    summonsApprovedOutcome, courtApplicationPayment);
             final JsonEnvelope jsonEnvelope = JsonEnvelope.envelopeFrom(envelope.metadata(), JsonValue.NULL);
             eventStreamForGroupCases.append(events.map(toEnvelopeWithMetadataFrom(jsonEnvelope)));
         }

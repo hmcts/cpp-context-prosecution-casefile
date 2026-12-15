@@ -22,6 +22,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import uk.gov.justice.core.courts.CourtApplicationPayment;
+import uk.gov.justice.core.courts.FeeStatus;
 import uk.gov.justice.core.courts.SummonsApprovedOutcome;
 import uk.gov.justice.cps.prosecutioncasefile.InitialHearing;
 import uk.gov.moj.cpp.prosecution.casefile.domain.GroupProsecutionList;
@@ -468,6 +470,22 @@ public class GroupProsecutionCaseFileTest {
 
         assertThat(events, Matchers.hasSize(1));
         assertThat(((GroupCasesReceived) events.get(0)).getSummonsApprovedOutcome(), is(nullValue()));
+        assertThat(((GroupCasesReceived) events.get(0)).getCourtApplicationPayment(), is(nullValue()));
+    }
+
+    @Test
+    void shouldCarryApprovedApplicationFeeDetailsOnGroupCasesReceivedWhenApprovingGroup() {
+        groupProsecutionCaseFile.apply(parkedForApproval(randomUUID()));
+        final CourtApplicationPayment courtApplicationPayment = CourtApplicationPayment.courtApplicationPayment()
+                .withFeeStatus(FeeStatus.PAYMENT_UNDERTAKING_MADE)
+                .withPaymentReference("Paid123")
+                .build();
+
+        final List<Object> events = groupProsecutionCaseFile.approveGroupProsecution(asList(groupCasesReferenceDataEnricher), asList(defendantRefDataEnricher),
+                null, courtApplicationPayment).toList();
+
+        assertThat(events, Matchers.hasSize(1));
+        assertThat(((GroupCasesReceived) events.get(0)).getCourtApplicationPayment(), is(courtApplicationPayment));
     }
 
     @Test

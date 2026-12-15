@@ -1,5 +1,6 @@
 package uk.gov.moj.cpp.prosecution.casefile.event;
 
+import uk.gov.justice.core.courts.CourtApplicationPayment;
 import uk.gov.justice.core.courts.SummonsApprovedOutcome;
 import uk.gov.justice.domain.annotation.Event;
 import uk.gov.moj.cpp.prosecution.casefile.domain.GroupProsecutionList;
@@ -18,11 +19,17 @@ public class GroupCasesReceived implements Serializable {
     // set only when a civil group parked for summons approval is approved; carries the prosecutor email for the notification
     @SuppressWarnings("squid:S1948")
     private final SummonsApprovedOutcome summonsApprovedOutcome;
+    // set only when a civil group parked for summons approval is approved; the fee details of the approved
+    // summons application, including any edits made by the court before approval (CAD-2025)
+    @SuppressWarnings("squid:S1948")
+    private final CourtApplicationPayment courtApplicationPayment;
 
-    private GroupCasesReceived(final GroupProsecutionList groupProsecutionList, final List<DefendantProblem> defendantWarnings, final SummonsApprovedOutcome summonsApprovedOutcome) {
+    private GroupCasesReceived(final GroupProsecutionList groupProsecutionList, final List<DefendantProblem> defendantWarnings,
+                               final SummonsApprovedOutcome summonsApprovedOutcome, final CourtApplicationPayment courtApplicationPayment) {
         this.groupProsecutionList = groupProsecutionList;
         this.defendantWarnings = defendantWarnings;
         this.summonsApprovedOutcome = summonsApprovedOutcome;
+        this.courtApplicationPayment = courtApplicationPayment;
     }
 
     public GroupProsecutionList getGroupProsecutionList() {
@@ -37,6 +44,10 @@ public class GroupCasesReceived implements Serializable {
         return summonsApprovedOutcome;
     }
 
+    public CourtApplicationPayment getCourtApplicationPayment() {
+        return courtApplicationPayment;
+    }
+
     public static GroupCasesReceivedBuilder groupCasesReceived(){
         return new GroupCasesReceivedBuilder();
     }
@@ -45,6 +56,7 @@ public class GroupCasesReceived implements Serializable {
         private GroupProsecutionList groupProsecutionList;
         private List<DefendantProblem> defendantWarnings;
         private SummonsApprovedOutcome summonsApprovedOutcome;
+        private CourtApplicationPayment courtApplicationPayment;
 
         private GroupCasesReceivedBuilder() {
         }
@@ -64,8 +76,13 @@ public class GroupCasesReceived implements Serializable {
             return this;
         }
 
+        public GroupCasesReceivedBuilder withCourtApplicationPayment(CourtApplicationPayment courtApplicationPayment) {
+            this.courtApplicationPayment = courtApplicationPayment;
+            return this;
+        }
+
         public GroupCasesReceived build() {
-            return new GroupCasesReceived(groupProsecutionList, defendantWarnings, summonsApprovedOutcome);
+            return new GroupCasesReceived(groupProsecutionList, defendantWarnings, summonsApprovedOutcome, courtApplicationPayment);
         }
     }
 }

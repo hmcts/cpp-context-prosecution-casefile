@@ -11,6 +11,7 @@ import static uk.gov.moj.cpp.prosecution.casefile.validation.ValidationRuleExecu
 import static uk.gov.moj.cpp.prosecution.casefile.validation.provider.CcProsecutionValidationRuleProvider.getCaseValidationRulesForCivil;
 import static uk.gov.moj.cpp.prosecution.casefile.validation.provider.CcProsecutionValidationRuleProvider.getGroupCasesValidationRules;
 
+import uk.gov.justice.core.courts.CourtApplicationPayment;
 import uk.gov.justice.core.courts.SummonsApprovedOutcome;
 import uk.gov.justice.domain.aggregate.Aggregate;
 import uk.gov.moj.cpp.prosecution.casefile.domain.DefendantsWithReferenceData;
@@ -98,13 +99,23 @@ public class GroupProsecutionCaseFile implements Aggregate {
      */
     public Stream<Object> approveGroupProsecution(final List<GroupCasesReferenceDataEnricher> groupCasesReferenceDataEnrichers, final List<DefendantRefDataEnricher> defendantRefDataEnrichers,
                                                   final SummonsApprovedOutcome summonsApprovedOutcome){
+        return approveGroupProsecution(groupCasesReferenceDataEnrichers, defendantRefDataEnrichers, summonsApprovedOutcome, null);
+    }
+
+    /**
+     * As above, also carrying the fee details of the approved summons application (civil groups), so fee edits
+     * made by the court before approval reach every case in the group (CAD-2025).
+     */
+    public Stream<Object> approveGroupProsecution(final List<GroupCasesReferenceDataEnricher> groupCasesReferenceDataEnrichers, final List<DefendantRefDataEnricher> defendantRefDataEnrichers,
+                                                  final SummonsApprovedOutcome summonsApprovedOutcome, final CourtApplicationPayment courtApplicationPayment){
         final GroupProsecutionList groupProsecutionList = this.parkedGroupProsecutionList != null
                 ? this.parkedGroupProsecutionList
                 : enrichGroupProsecutions(groupCasesReferenceDataEnrichers, defendantRefDataEnrichers);
 
         return apply(builder().add(GroupCasesReceived.groupCasesReceived()
                 .withGroupProsecutionList(groupProsecutionList)
-                .withSummonsApprovedOutcome(summonsApprovedOutcome).build())
+                .withSummonsApprovedOutcome(summonsApprovedOutcome)
+                .withCourtApplicationPayment(courtApplicationPayment).build())
                 .build());
     }
 

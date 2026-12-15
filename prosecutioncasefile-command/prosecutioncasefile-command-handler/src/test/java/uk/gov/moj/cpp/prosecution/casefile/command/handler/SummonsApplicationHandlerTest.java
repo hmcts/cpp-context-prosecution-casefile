@@ -26,8 +26,10 @@ import static uk.gov.moj.cps.prosecutioncasefile.command.handler.ApproveCaseDefe
 import static uk.gov.moj.cps.prosecutioncasefile.command.handler.RejectCaseDefendantsAsSummonsApplicationRejected.rejectCaseDefendantsAsSummonsApplicationRejected;
 
 import uk.gov.justice.core.courts.CourtApplication;
+import uk.gov.justice.core.courts.CourtApplicationPayment;
 import uk.gov.justice.core.courts.CourtApplicationType;
 import uk.gov.justice.core.courts.CourtCivilApplication;
+import uk.gov.justice.core.courts.FeeStatus;
 import uk.gov.justice.core.courts.SummonsApprovedOutcome;
 import uk.gov.justice.services.core.aggregate.AggregateService;
 import uk.gov.justice.services.eventsourcing.source.core.EventSource;
@@ -106,6 +108,9 @@ public class SummonsApplicationHandlerTest {
     private ArgumentCaptor<SummonsApprovedOutcome> summonsApprovedOutcomeArgumentCaptor;
 
     @Captor
+    private ArgumentCaptor<CourtApplicationPayment> courtApplicationPaymentArgumentCaptor;
+
+    @Captor
     private ArgumentCaptor<SummonsApplicationApprovedDetails> summonsApplicationApprovedArgumentCaptor;
 
     @Captor
@@ -154,7 +159,7 @@ public class SummonsApplicationHandlerTest {
         summonsApplicationHandler.approveCaseDefendantsAsSummonsApplicationApproved(envelopeFrom(metadataFor(
                 "prosecutioncasefile.command.approve-case-defendants-as-summons-application-approved"), buildSummonsApplicationApprovedCommandPayload()));
 
-        verify(groupAggregate).approveGroupProsecution(anyList(), anyList(), summonsApprovedOutcomeArgumentCaptor.capture());
+        verify(groupAggregate).approveGroupProsecution(anyList(), anyList(), summonsApprovedOutcomeArgumentCaptor.capture(), any());
         final SummonsApprovedOutcome result = summonsApprovedOutcomeArgumentCaptor.getValue();
         assertThat(result.getProsecutorEmailAddress(), is(PROSECUTOR_EMAIL_ADDRESS));
         assertThat(result.getPersonalService(), is(PERSONAL_SERVICE));
@@ -169,7 +174,7 @@ public class SummonsApplicationHandlerTest {
         summonsApplicationHandler.approveCaseDefendantsAsSummonsApplicationApproved(envelopeFrom(metadataFor(
                 "prosecutioncasefile.command.approve-case-defendants-as-summons-application-approved"), buildSummonsApplicationApprovedCommandPayload()));
 
-        verify(groupAggregate).approveGroupProsecution(anyList(), anyList(), summonsApprovedOutcomeArgumentCaptor.capture());
+        verify(groupAggregate).approveGroupProsecution(anyList(), anyList(), summonsApprovedOutcomeArgumentCaptor.capture(), any());
         assertThat(summonsApprovedOutcomeArgumentCaptor.getValue(), is(nullValue()));
     }
 
@@ -213,7 +218,47 @@ public class SummonsApplicationHandlerTest {
                 ));
     }
 
+    @Test
+    public void shouldPassApprovedApplicationFeeDetailsToGroupAggregateWhenApprovingCivilGroupCase() throws EventStreamException {
+        final CourtApplicationPayment editedPayment = editedApplicationPayment();
+        givenGroupCaseWithSummonsApplication(true, editedPayment);
+
+        summonsApplicationHandler.approveCaseDefendantsAsSummonsApplicationApproved(envelopeFrom(metadataFor(
+                "prosecutioncasefile.command.approve-case-defendants-as-summons-application-approved"), buildSummonsApplicationApprovedCommandPayload()));
+
+        verify(groupAggregate).approveGroupProsecution(anyList(), anyList(), any(), courtApplicationPaymentArgumentCaptor.capture());
+        final CourtApplicationPayment result = courtApplicationPaymentArgumentCaptor.getValue();
+        assertThat(result.getFeeStatus(), is(FeeStatus.PAYMENT_UNDERTAKING_MADE));
+        assertThat(result.getPaymentReference(), is("Paid123"));
+        assertThat(result.getContestedFeeStatus(), is(FeeStatus.SATISFIED));
+        assertThat(result.getContestedPaymentReference(), is("ContPaid123"));
+    }
+
+    @Test
+    public void shouldNotPassApplicationFeeDetailsToGroupAggregateWhenApprovingNonCivilGroupCase() throws EventStreamException {
+        givenGroupCaseWithSummonsApplication(false, editedApplicationPayment());
+
+        summonsApplicationHandler.approveCaseDefendantsAsSummonsApplicationApproved(envelopeFrom(metadataFor(
+                "prosecutioncasefile.command.approve-case-defendants-as-summons-application-approved"), buildSummonsApplicationApprovedCommandPayload()));
+
+        verify(groupAggregate).approveGroupProsecution(anyList(), anyList(), any(), courtApplicationPaymentArgumentCaptor.capture());
+        assertThat(courtApplicationPaymentArgumentCaptor.getValue(), is(nullValue()));
+    }
+
+    private static CourtApplicationPayment editedApplicationPayment() {
+        return CourtApplicationPayment.courtApplicationPayment()
+                .withFeeStatus(FeeStatus.PAYMENT_UNDERTAKING_MADE)
+                .withPaymentReference("Paid123")
+                .withContestedFeeStatus(FeeStatus.SATISFIED)
+                .withContestedPaymentReference("ContPaid123")
+                .build();
+    }
+
     private void givenGroupCaseWithSummonsApplication(final boolean isCivil) {
+        givenGroupCaseWithSummonsApplication(isCivil, null);
+    }
+
+    private void givenGroupCaseWithSummonsApplication(final boolean isCivil, final CourtApplicationPayment courtApplicationPayment) {
         given(eventSource.getStreamById(CASE_ID)).willReturn(eventStream);
         given(aggregateService.get(eventStream, ProsecutionCaseFile.class)).willReturn(aggregate);
         given(aggregate.getGroupId()).willReturn(GROUP_ID);
@@ -223,8 +268,9 @@ public class SummonsApplicationHandlerTest {
         given(defendantRefDataEnrichers.iterator()).willReturn(emptyIterator());
         given(progressionService.getApplicationOnly(any())).willReturn(CourtApplication.courtApplication()
                 .withCourtCivilApplication(CourtCivilApplication.courtCivilApplication().withIsCivil(isCivil).build())
+                .withCourtApplicationPayment(courtApplicationPayment)
                 .withType(CourtApplicationType.courtApplicationType().build()).build());
-        given(groupAggregate.approveGroupProsecution(anyList(), anyList(), any())).willReturn(empty());
+        given(groupAggregate.approveGroupProsecution(anyList(), anyList(), any(), any())).willReturn(empty());
     }
 
     private ApproveCaseDefendantsAsSummonsApplicationApproved buildSummonsApplicationApprovedCommandPayload() {

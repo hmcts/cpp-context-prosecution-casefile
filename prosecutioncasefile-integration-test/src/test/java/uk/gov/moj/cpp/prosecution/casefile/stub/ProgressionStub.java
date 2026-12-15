@@ -67,6 +67,14 @@ public class ProgressionStub {
     }
 
     public static void stubForQueryApplication(final UUID applicationId, final boolean isCivil) {
+        stubForQueryApplication(applicationId, isCivil, null);
+    }
+
+    /**
+     * @param courtApplicationPaymentJson the application's courtApplicationPayment as JSON, e.g. fee details edited
+     *                                    by the court before approval; null to leave it out
+     */
+    public static void stubForQueryApplication(final UUID applicationId, final boolean isCivil, final String courtApplicationPaymentJson) {
         stubPingFor("progression-service");
 
         stubFor(get(urlPathEqualTo(QUERY_APPLICATION + applicationId.toString()))
@@ -75,7 +83,7 @@ public class ProgressionStub {
                         .withHeader("Content-Type", "application/vnd.progression.query.application-only+json")
                         .withBody("{\"courtApplication\" : {\"id\" : \"" + applicationId + "\", \"type\" : {\"code\" : \"AAAA\"}, \"courtCivilApplication\": {\n" +
                                 "      \"isCivil\": " + isCivil + "\n" +
-                                "    } }}")));
+                                "    }" + (courtApplicationPaymentJson == null ? "" : ", \"courtApplicationPayment\": " + courtApplicationPaymentJson) + " }}")));
 
         waitForStubToBeReady(QUERY_APPLICATION + applicationId, "application/vnd.progression.query.application-only+json");
     }

@@ -13,6 +13,7 @@ import org.mockito.invocation.InvocationOnMock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import uk.gov.justice.core.courts.CivilFees;
+import uk.gov.justice.core.courts.CourtApplicationPayment;
 import uk.gov.justice.core.courts.FeeStatus;
 import uk.gov.justice.core.courts.FeeType;
 import uk.gov.justice.core.courts.InitiateCourtProceedingsForGroupCases;
@@ -168,7 +169,64 @@ public class GroupCasesReceivedToInitiateCourtProceedingsConverterTest {
         assertCivilFees(prosecutionCase2, FeeStatus.SATISFIED, "paymentReference01");
     }
 
+    @Test
+    void shouldUseEditedApplicationFeeDetailsForLeadAndNonLeadCasesWhenApproved() throws IOException {
+        final GroupCasesReceived submitted = objectMapper.readValue(
+                replaceVariables(resourceToString("payloads/GroupCasesReceivedToInitiateCourtProceedingsConverterTestWithPaymentReference.json")), GroupCasesReceived.class);
+        final GroupCasesReceived groupCasesReceived = GroupCasesReceived.groupCasesReceived()
+                .withGroupProsecutionList(submitted.getGroupProsecutionList())
+                .withCourtApplicationPayment(CourtApplicationPayment.courtApplicationPayment()
+                        .withFeeStatus(FeeStatus.PAYMENT_UNDERTAKING_MADE)
+                        .withPaymentReference("Paid123")
+                        .withContestedFeeStatus(FeeStatus.SATISFIED)
+                        .withContestedPaymentReference("ContPaid123")
+                        .build())
+                .build();
+
+        final List<ProsecutionCase> prosecutionCases = groupCasesToProsecutionCaseConverter.convert(groupCasesReceived).getCourtReferral().getProsecutionCases();
+
+        assertThat(prosecutionCases.size(), is(2));
+        prosecutionCases.forEach(prosecutionCase -> assertCivilFees(prosecutionCase,
+                FeeStatus.PAYMENT_UNDERTAKING_MADE, "Paid123", FeeStatus.SATISFIED, "ContPaid123"));
+    }
+
+    @Test
+    void shouldUseEditedInitialFeeAndKeepContestedFeeNotApplicableWhenOnlyInitialFeeOnApplication() throws IOException {
+        final GroupCasesReceived submitted = objectMapper.readValue(
+                replaceVariables(resourceToString("payloads/GroupCasesReceivedToInitiateCourtProceedingsConverterTest.json")), GroupCasesReceived.class);
+        final GroupCasesReceived groupCasesReceived = GroupCasesReceived.groupCasesReceived()
+                .withGroupProsecutionList(submitted.getGroupProsecutionList())
+                .withCourtApplicationPayment(CourtApplicationPayment.courtApplicationPayment()
+                        .withFeeStatus(FeeStatus.SATISFIED)
+                        .withPaymentReference("Ref100")
+                        .build())
+                .build();
+
+        final List<ProsecutionCase> prosecutionCases = groupCasesToProsecutionCaseConverter.convert(groupCasesReceived).getCourtReferral().getProsecutionCases();
+
+        prosecutionCases.forEach(prosecutionCase -> assertCivilFees(prosecutionCase, FeeStatus.SATISFIED, "Ref100"));
+    }
+
+    @Test
+    void shouldFallBackToSubmittedPaymentReferenceWhenApplicationHasNoFeeStatus() throws IOException {
+        final GroupCasesReceived submitted = objectMapper.readValue(
+                replaceVariables(resourceToString("payloads/GroupCasesReceivedToInitiateCourtProceedingsConverterTestWithPaymentReference.json")), GroupCasesReceived.class);
+        final GroupCasesReceived groupCasesReceived = GroupCasesReceived.groupCasesReceived()
+                .withGroupProsecutionList(submitted.getGroupProsecutionList())
+                .withCourtApplicationPayment(CourtApplicationPayment.courtApplicationPayment().build())
+                .build();
+
+        final List<ProsecutionCase> prosecutionCases = groupCasesToProsecutionCaseConverter.convert(groupCasesReceived).getCourtReferral().getProsecutionCases();
+
+        prosecutionCases.forEach(prosecutionCase -> assertCivilFees(prosecutionCase, FeeStatus.SATISFIED, "paymentReference01"));
+    }
+
     private static void assertCivilFees(final ProsecutionCase prosecutionCase, final FeeStatus feeStatus, final String paymentReference) {
+        assertCivilFees(prosecutionCase, feeStatus, paymentReference, FeeStatus.NOT_APPLICABLE, null);
+    }
+
+    private static void assertCivilFees(final ProsecutionCase prosecutionCase, final FeeStatus feeStatus, final String paymentReference,
+                                        final FeeStatus contestedFeeStatus, final String contestedPaymentReference) {
         final List<CivilFees> civilFees = prosecutionCase.getCivilFees();
         assertThat(civilFees.size(), is(2));
 
@@ -181,8 +239,8 @@ public class GroupCasesReceivedToInitiateCourtProceedingsConverterTest {
         final CivilFees contestedFee = civilFees.get(1);
         Assertions.assertNotNull(contestedFee);
         assertThat(contestedFee.getFeeType(), is(FeeType.CONTESTED));
-        assertThat(contestedFee.getFeeStatus(), is(FeeStatus.NOT_APPLICABLE));
-        Assertions.assertNull(contestedFee.getPaymentReference());
+        assertThat(contestedFee.getFeeStatus(), is(contestedFeeStatus));
+        assertThat(contestedFee.getPaymentReference(), is(contestedPaymentReference));
     }
 
     private List<ListHearingRequest> buildListHearingRequestAnswer(final InvocationOnMock invocation){

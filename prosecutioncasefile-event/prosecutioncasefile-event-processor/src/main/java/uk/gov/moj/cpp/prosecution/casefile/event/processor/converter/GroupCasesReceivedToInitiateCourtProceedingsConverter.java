@@ -3,6 +3,7 @@ package uk.gov.moj.cpp.prosecution.casefile.event.processor.converter;
 import uk.gov.justice.core.courts.Address;
 import uk.gov.justice.core.courts.CivilFees;
 import uk.gov.justice.core.courts.ContactNumber;
+import uk.gov.justice.core.courts.CourtApplicationPayment;
 import uk.gov.justice.core.courts.FeeStatus;
 import uk.gov.justice.core.courts.FeeType;
 import uk.gov.justice.core.courts.InitiateCourtProceedingsForGroupCases;
@@ -55,7 +56,7 @@ public class GroupCasesReceivedToInitiateCourtProceedingsConverter implements Co
         final Channel channel = groupCasesCreated.getGroupProsecutionList().getChannel();
 
         final List<ProsecutionCase> prosecutionCases = prosecutionList.stream()
-                .map(groupProsecutionWithReferenceData ->  convertToProsecutionCase(groupProsecutionWithReferenceData, channel))
+                .map(groupProsecutionWithReferenceData ->  convertToProsecutionCase(groupProsecutionWithReferenceData, channel, groupCasesCreated.getCourtApplicationPayment()))
                 .collect(Collectors.toList());
 
         final Optional<GroupProsecutionWithReferenceData> masterCase = prosecutionList.stream()
@@ -88,14 +89,14 @@ public class GroupCasesReceivedToInitiateCourtProceedingsConverter implements Co
                 paramsVO);
     }
 
-    private ProsecutionCase convertToProsecutionCase(final GroupProsecutionWithReferenceData groupProsecutionWithReferenceData, final Channel channel) {
+    private ProsecutionCase convertToProsecutionCase(final GroupProsecutionWithReferenceData groupProsecutionWithReferenceData, final Channel channel,
+                                                     final CourtApplicationPayment approvedApplicationPayment) {
         final GroupProsecution groupProsecution = groupProsecutionWithReferenceData.getGroupProsecution();
         final CaseDetails caseDetails = groupProsecution.getCaseDetails();
         final ParamsVO paramsVO = buildParamV0(groupProsecutionWithReferenceData, channel);
 
-        final String paymentReference = groupProsecutionWithReferenceData.getGroupProsecution().getPaymentReference();
-        final var initialFee = createCivilFees(FeeType.INITIAL, paymentReference != null ? FeeStatus.SATISFIED : FeeStatus.OUTSTANDING, paymentReference);
-        final var contestedFee = createCivilFees(FeeType.CONTESTED, FeeStatus.NOT_APPLICABLE, null);
+        final var initialFee = buildInitialFee(groupProsecution.getPaymentReference(), approvedApplicationPayment);
+        final var contestedFee = buildContestedFee(approvedApplicationPayment);
         final ProsecutionCase.Builder prosecutionCaseBuilder = prosecutionCase()
                 .withProsecutionCaseIdentifier(buildProsecutorCaseIdentifier(groupProsecution.getCaseDetails(), groupProsecutionWithReferenceData))//issue with ref data
                 .withDefendants(prosecutionCaseFileDefendantToCCDefendantConverter.convert(groupProsecutionWithReferenceData.getGroupProsecution().getDefendants(), paramsVO))
@@ -120,6 +121,25 @@ public class GroupCasesReceivedToInitiateCourtProceedingsConverter implements Co
         }
 
         return prosecutionCaseBuilder.build();
+    }
+
+    /**
+     * The fee details on the approved summons application win, as the court may have edited them before approval
+     * (CAD-2025). Without them (non-civil, or approved before this change), the fee comes from the submission:
+     * a payment reference means SATISFIED, none means OUTSTANDING.
+     */
+    private CivilFees buildInitialFee(final String submittedPaymentReference, final CourtApplicationPayment approvedApplicationPayment) {
+        if (nonNull(approvedApplicationPayment) && nonNull(approvedApplicationPayment.getFeeStatus())) {
+            return createCivilFees(FeeType.INITIAL, approvedApplicationPayment.getFeeStatus(), approvedApplicationPayment.getPaymentReference());
+        }
+        return createCivilFees(FeeType.INITIAL, nonNull(submittedPaymentReference) ? FeeStatus.SATISFIED : FeeStatus.OUTSTANDING, submittedPaymentReference);
+    }
+
+    private CivilFees buildContestedFee(final CourtApplicationPayment approvedApplicationPayment) {
+        if (nonNull(approvedApplicationPayment) && nonNull(approvedApplicationPayment.getContestedFeeStatus())) {
+            return createCivilFees(FeeType.CONTESTED, approvedApplicationPayment.getContestedFeeStatus(), approvedApplicationPayment.getContestedPaymentReference());
+        }
+        return createCivilFees(FeeType.CONTESTED, FeeStatus.NOT_APPLICABLE, null);
     }
 
     private CivilFees createCivilFees(FeeType feeType, FeeStatus feeStatus, String paymentReference){

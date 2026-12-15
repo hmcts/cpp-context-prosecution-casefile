@@ -356,6 +356,20 @@ public class RecordMigratedCaseIT extends BaseIT {
                 withJsonPath("$.caseId", is(ejectedCaseId)));
     }
 
+    @Test
+    public void shouldAddSpiDefendantsToMigratedCaseAndNotToEjectedCaseWithSameUrn() {
+        stubReferenceDataForSpiMessage();
+        final String ejectedCaseId = givenSpiCaseAcceptedAndEjected();
+        givenLibraMigratedCaseRecorded();
+        final InitiateCCProsecutionHelper initiateCCProsecutionHelper = new InitiateCCProsecutionHelper();
+
+        final List<String> spiDefendantIds = sendSpiMessage(initiateCCProsecutionHelper, 2);
+
+        thenDefendantsAddedToExistingProgressionCase(initiateCCProsecutionHelper, spiDefendantIds);
+        assertThat(findAll(postRequestedFor(urlMatching(ADD_DEFENDANT_TO_COURT_PROCEEDING))
+                .withRequestBody(containing(ejectedCaseId))).size(), is(0));
+    }
+
     private JsonObject withFutureChargeDateOnFirstOffence(final String payload) {
         final JsonObject prosecution = Json.createReader(new StringReader(payload)).readObject();
         final JsonObject defendant = prosecution.getJsonArray("defendants").getJsonObject(0);

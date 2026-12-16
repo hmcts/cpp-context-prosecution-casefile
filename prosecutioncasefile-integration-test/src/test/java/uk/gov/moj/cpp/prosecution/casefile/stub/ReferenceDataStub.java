@@ -44,7 +44,6 @@ public class ReferenceDataStub extends StubUtil {
     private static final String REFERENCE_DATA_ACTION_GET_PARENT_BUNDLE_SECTIONS_QUERY_URL = "/referencedata-service/query/api/rest/referencedata/parent-bundle-section";
     private static final String MODE_OF_TRIAL_REASONS_QUERY_URL = "/referencedata-service/query/api/rest/referencedata/mode-of-trial-reasons";
     private static final String APPLICATION_TYPES_QUERY_URL = "/referencedata-service/query/api/rest/referencedata/application-types";
-    private static final String FIRST_HEARING_APPLICATION_TYPE_QUERY_URL = "/referencedata-service/query/api/rest/referencedata/application-types/bfa61811-b917-3bce-9cc1-7ea8e554bd3b";
     private static final String LOCAL_JUSTICE_AREAS_QUERY_URL = "/referencedata-service/query/api/rest/referencedata/enforcement-area";
 
     private static final String REFERENCE_DATA_ACTION_INITIATION_TYPES_QUERY_URL = "/referencedata-service/query/api/rest/referencedata/initiation-types";
@@ -74,7 +73,6 @@ public class ReferenceDataStub extends StubUtil {
     private static final String REFERENCE_DATA_ACTION_DOCUMENTS_TYPE_ACCESS_BY_SECTION_CODE_MEDIA_TYPE = "application/vnd.referencedata.query.document-type-access-by-sectioncode+json";
     private static final String MODE_OF_TRIAL_REASONS_MEDIA_TYPE = "application/vnd.referencedata.mode-of-trial-reasons+json";
     private static final String APPLICATION_TYPES_MEDIA_TYPE = "application/vnd.referencedata.query.application-types+json";
-    private static final String FIRST_HEARING_APPLICATION_TYPE_MEDIA_TYPE = "application/vnd.referencedata.application-type+json";
     private static final String REFERENCE_DATA_LOCAL_JUSTICE_AREA_MEDIA_TYPE = "application/vnd.referencedata.query.enforcement-area.v2+json";
 
     public static void stubPingForReferenceDataService() {
@@ -512,14 +510,5 @@ public class ReferenceDataStub extends StubUtil {
                         .withBody(resourceToString("stub-data/referencedata.application-types.json"))));
 
         waitForStubToBeReady(APPLICATION_TYPES_QUERY_URL, APPLICATION_TYPES_MEDIA_TYPE);
-    }
-    public static void stubFirstHearingApplicationType() {
-        stubFor(get(urlPathMatching(FIRST_HEARING_APPLICATION_TYPE_QUERY_URL))
-                .willReturn(aResponse().withStatus(SC_OK)
-                        .withHeader("CPPID", UUID.randomUUID().toString())
-                        .withHeader("Content-Type", FIRST_HEARING_APPLICATION_TYPE_MEDIA_TYPE)
-                        .withBody(resourceToString("stub-data/referencedata.first-hearing-application-type.json"))));
-
-        waitForStubToBeReady(FIRST_HEARING_APPLICATION_TYPE_QUERY_URL, FIRST_HEARING_APPLICATION_TYPE_MEDIA_TYPE);
     }
 }

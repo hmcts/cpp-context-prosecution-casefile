@@ -12,7 +12,6 @@ import static uk.gov.moj.cpp.prosecution.casefile.stub.ProgressionStub.stubForIn
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataOffencesStub.stubOffencesForOffenceCode;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataOffencesStub.stubOffencesForOffenceCodeList_NonCivilOffence;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataStub.stubApplicationTypes;
-import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataStub.stubFirstHearingApplicationType;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataStub.stubGetAlcoholLevelMethods;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataStub.stubGetAllCountryNationalities;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataStub.stubGetAllCourtLocations;
@@ -76,7 +75,6 @@ public class WiremockTestHelper {
         stubModeOfTrialReasons();
         stubGetPoliceForces();
         stubApplicationTypes();
-        stubFirstHearingApplicationType();
         stubForUploadFileCommand();
         stubGetSelfDefinedEthnicities();
         stubGetObservedEthnicities();

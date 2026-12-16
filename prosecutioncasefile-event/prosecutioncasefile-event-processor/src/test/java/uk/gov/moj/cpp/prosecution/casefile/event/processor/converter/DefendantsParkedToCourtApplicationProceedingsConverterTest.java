@@ -13,7 +13,10 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static uk.gov.justice.core.courts.BreachType.NOT_APPLICABLE;
 import static uk.gov.justice.core.courts.CourtApplicationType.courtApplicationType;
 import static uk.gov.justice.core.courts.Jurisdiction.EITHER;
@@ -46,6 +49,7 @@ import uk.gov.moj.cpp.prosecution.casefile.domain.ParamsVO;
 import uk.gov.moj.cpp.prosecution.casefile.domain.ProsecutionWithReferenceData;
 import uk.gov.moj.cpp.prosecution.casefile.domain.ReferenceDataVO;
 import uk.gov.moj.cpp.prosecution.casefile.event.DefendantsParkedForSummonsApplicationApproval;
+import uk.gov.moj.cpp.prosecution.casefile.event.processor.service.SummonsApplicationTypeService;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.CaseDetails;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.Channel;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.Offence;
@@ -59,6 +63,7 @@ import java.util.stream.Stream;
 
 import com.google.common.collect.ImmutableList;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -89,8 +94,13 @@ public class DefendantsParkedToCourtApplicationProceedingsConverterTest {
     private static final String FORENAME = "Joe";
     private static final LocalDate CASE_RECEIVED_DATE = of(2020, 1, 1);
 
+    private static final CourtApplicationType SUMMONS_APPLICATION_TYPE = getApplicationTypeForFirstHearing();
+
     @Mock
     private ReferenceDataQueryService referenceDataQueryService;
+
+    @Mock
+    private SummonsApplicationTypeService summonsApplicationTypeService;
 
     @Mock
     private ProsecutionToBoxHearingRequestConverter prosecutionToBoxHearingRequestConverter;
@@ -132,7 +142,7 @@ public class DefendantsParkedToCourtApplicationProceedingsConverterTest {
     public void setup() {
         given(respondents.get(0)).willReturn(respondent);
         given(respondent.getId()).willReturn(fromString(DEFENDANT_ID));
-        given(referenceDataQueryService.getApplicationType(DefendantsParkedToCourtApplicationProceedingsConverter.FIRST_HEARING_APPLICATION_ID)).willReturn(getApplicationTypeForFirstHearing());
+        lenient().when(summonsApplicationTypeService.getLatestSummonsApplicationType()).thenReturn(SUMMONS_APPLICATION_TYPE);
     }
 
     @ParameterizedTest
@@ -173,8 +183,21 @@ public class DefendantsParkedToCourtApplicationProceedingsConverterTest {
             assertThat(courtApplication.getCourtCivilApplication().getIsCivil(), is(false));
         }
 
-        assertThat(courtApplication.getType().getType(), is("Application for first hearing summons for criminal case"));
+        assertThat(courtApplication.getType(), is(SUMMONS_APPLICATION_TYPE));
+        assertThat(courtApplication.getType().getCode(), is("MC80804"));
         assertThat(courtApplication.getType().getLinkType(), is(LinkType.FIRST_HEARING));
+        verifyNoInteractions(referenceDataQueryService);
+    }
+
+    @Test
+    void shouldFailWhenNoSummonsApplicationTypeIsAvailable() {
+        final DefendantsParkedForSummonsApplicationApproval source = buildDefendantsParkedForSummonsApplicationApproval(CIVIL, null, null);
+        given(prosecutionCaseFileDefendantToCourtApplicationPartyConverter.convert(any(), any(ReferenceDataVO.class), any(Channel.class))).willReturn(respondents);
+        given(summonsApplicationTypeService.getLatestSummonsApplicationType()).willThrow(new IllegalStateException("MC80804 application type cannot be null"));
+
+        final Metadata metadata = buildMetadata();
+
+        assertThrows(IllegalStateException.class, () -> target.convert(source, metadata));
     }
 
     private DefendantsParkedForSummonsApplicationApproval buildDefendantsParkedForSummonsApplicationApproval(Channel channel, String paymentRef, final String actualFeeStatuss) {
@@ -232,9 +255,11 @@ public class DefendantsParkedToCourtApplicationProceedingsConverterTest {
         return metadataBuilder().withId(randomUUID()).withName(STRING.next()).build();
     }
 
-    private CourtApplicationType getApplicationTypeForFirstHearing() {
+    private static CourtApplicationType getApplicationTypeForFirstHearing() {
         return courtApplicationType()
-                .withId(fromString("cb05a560-48f9-415d-b230-55b78f8cb4a8"))
+                .withId(fromString("6c1c2e9e-4f43-4a5f-9a8e-3c0a1d2b7e41"))
+                .withCode("MC80804")
+                .withValidFrom("2024-01-01")
                 .withType("Application for first hearing summons for criminal case")
                 .withCategoryCode("CO")
                 .withLinkType(LinkType.FIRST_HEARING)

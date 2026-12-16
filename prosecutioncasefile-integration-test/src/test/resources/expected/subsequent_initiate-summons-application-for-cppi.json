@@ -320,7 +320,7 @@
       "commrOfOathFlag": false,
       "courtExtractAvlFlag": false,
       "courtOfAppealFlag": false,
-      "id": "cb05a560-48f9-415d-b230-55b78f8cb4a8",
+      "id": "6c1c2e9e-4f43-4a5f-9a8e-3c0a1d2b7e41",
       "jurisdiction": "EITHER",
       "linkType": "FIRST_HEARING",
       "offenceActiveOrder": "OFFENCE",
@@ -329,7 +329,7 @@
       "spiOutApplicableFlag": false,
       "summonsTemplateType": "FIRST_HEARING",
       "type": "Application for first hearing summons for criminal case",
-      "validFrom": "2019-04-01"
+      "validFrom": "2024-01-01"
     }
   },
   "summonsApprovalRequired": true

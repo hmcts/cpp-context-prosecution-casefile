@@ -5,18 +5,15 @@ import static java.lang.Boolean.TRUE;
 import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
 import static java.util.stream.Collectors.toList;
-import static org.apache.commons.collections.CollectionUtils.isNotEmpty;
 import static uk.gov.justice.core.courts.ApplicationStatus.LISTED;
 import static uk.gov.justice.core.courts.CourtApplication.courtApplication;
 import static uk.gov.justice.core.courts.CourtApplicationCase.courtApplicationCase;
 import static uk.gov.justice.core.courts.InitiateCourtApplicationProceedings.initiateCourtApplicationProceedings;
-import static uk.gov.justice.core.courts.LinkType.FIRST_HEARING;
 import static uk.gov.justice.services.common.converter.LocalDates.to;
 
 import uk.gov.justice.core.courts.CourtApplication;
 import uk.gov.justice.core.courts.CourtApplicationParty;
 import uk.gov.justice.core.courts.CourtApplicationPayment;
-import uk.gov.justice.core.courts.CourtApplicationType;
 import uk.gov.justice.core.courts.CourtCivilApplication;
 import uk.gov.justice.core.courts.FeeStatus;
 import uk.gov.justice.core.courts.InitiateCourtApplicationProceedings;
@@ -26,12 +23,12 @@ import uk.gov.moj.cpp.prosecution.casefile.domain.GroupProsecutionWithReferenceD
 import uk.gov.moj.cpp.prosecution.casefile.domain.ParamsVO;
 import uk.gov.moj.cpp.prosecution.casefile.domain.ReferenceDataVO;
 import uk.gov.moj.cpp.prosecution.casefile.event.GroupCasesParkedForApproval;
+import uk.gov.moj.cpp.prosecution.casefile.event.processor.service.SummonsApplicationTypeService;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.CaseDetails;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.Defendant;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.Offence;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.OrganisationUnitWithCourtroomReferenceData;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.Prosecution;
-import uk.gov.moj.cpp.prosecution.casefile.service.ReferenceDataQueryService;
 
 import java.util.List;
 import java.util.Optional;
@@ -42,7 +39,7 @@ import javax.inject.Inject;
 public class GroupCasesParkedForApprovalToCourtApplicationProceedingsConverter implements ParameterisedConverter<GroupCasesParkedForApproval, InitiateCourtApplicationProceedings, Metadata> {
 
     @Inject
-    private ReferenceDataQueryService referenceDataQueryService;
+    private SummonsApplicationTypeService summonsApplicationTypeService;
 
     @Inject
     private ProsecutionToBoxHearingRequestConverter prosecutionToBoxHearingRequestConverter;
@@ -105,7 +102,7 @@ public class GroupCasesParkedForApprovalToCourtApplicationProceedingsConverter i
                         .withIsSJP(false)
                         .withCaseStatus("ACTIVE")
                         .build()))
-                .withType(getApplicationTypeForFirstHearing())
+                .withType(summonsApplicationTypeService.getLatestSummonsApplicationType())
                 .withApplicationReceivedDate(to(caseDetails.getDateReceived()))
                 .withApplicant(applicant)
                 .withSubject(subject)
@@ -156,13 +153,5 @@ public class GroupCasesParkedForApprovalToCourtApplicationProceedingsConverter i
         paramsVO.setReceivedFromCourtOUCode(caseDetails.getCourtReceivedFromCode());
         organisationUnitWithCourtroomReferenceData.ifPresent(organisationUnit -> paramsVO.setOucodeL1Code(organisationUnit.getOucodeL1Code()));
         return paramsVO;
-    }
-
-    private CourtApplicationType getApplicationTypeForFirstHearing() {
-        final List<CourtApplicationType> applicationTypes = referenceDataQueryService.retrieveApplicationTypes();
-        if (isNotEmpty(applicationTypes)) {
-            return applicationTypes.stream().filter(applicationType -> applicationType.getLinkType() == FIRST_HEARING).findFirst().orElse(null);
-        }
-        return null;
     }
 }

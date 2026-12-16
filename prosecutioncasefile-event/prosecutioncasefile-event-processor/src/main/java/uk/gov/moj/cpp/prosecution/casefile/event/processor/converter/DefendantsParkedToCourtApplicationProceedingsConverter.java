@@ -2,7 +2,6 @@ package uk.gov.moj.cpp.prosecution.casefile.event.processor.converter;
 
 import static com.google.common.collect.ImmutableList.of;
 import static java.lang.Boolean.TRUE;
-import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
 import static java.util.stream.Collectors.toList;
 import static uk.gov.justice.core.courts.ApplicationStatus.LISTED;
@@ -14,7 +13,6 @@ import static uk.gov.justice.services.common.converter.LocalDates.to;
 import uk.gov.justice.core.courts.CourtApplication;
 import uk.gov.justice.core.courts.CourtApplicationParty;
 import uk.gov.justice.core.courts.CourtApplicationPayment;
-import uk.gov.justice.core.courts.CourtApplicationType;
 import uk.gov.justice.core.courts.CourtCivilApplication;
 import uk.gov.justice.core.courts.FeeStatus;
 import uk.gov.justice.core.courts.InitiateCourtApplicationProceedings;
@@ -23,34 +21,26 @@ import uk.gov.justice.services.messaging.Metadata;
 import uk.gov.moj.cpp.prosecution.casefile.domain.ParamsVO;
 import uk.gov.moj.cpp.prosecution.casefile.domain.ReferenceDataVO;
 import uk.gov.moj.cpp.prosecution.casefile.event.DefendantsParkedForSummonsApplicationApproval;
+import uk.gov.moj.cpp.prosecution.casefile.event.processor.service.SummonsApplicationTypeService;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.CaseDetails;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.Defendant;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.Offence;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.OrganisationUnitWithCourtroomReferenceData;
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.Prosecution;
-import uk.gov.moj.cpp.prosecution.casefile.service.ReferenceDataQueryService;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 import javax.inject.Inject;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 @SuppressWarnings({"Duplicates", "duplicates"})
 public class DefendantsParkedToCourtApplicationProceedingsConverter implements ParameterisedConverter<DefendantsParkedForSummonsApplicationApproval, InitiateCourtApplicationProceedings, Metadata> {
-
-    private static final Logger LOGGER = LoggerFactory.getLogger(DefendantsParkedToCourtApplicationProceedingsConverter.class);
-
-    public static final UUID FIRST_HEARING_APPLICATION_ID = UUID.fromString("bfa61811-b917-3bce-9cc1-7ea8e554bd3b");
 
     private static final String DEFAULT_CIVIL_FEE_STATUS = "OUTSTANDING";
     private static final String DEFAULT_CC_FEE_STATUS = "NOT_APPLICABLE";
 
     @Inject
-    private ReferenceDataQueryService referenceDataQueryService;
+    private SummonsApplicationTypeService summonsApplicationTypeService;
 
     @Inject
     private ProsecutionToBoxHearingRequestConverter prosecutionToBoxHearingRequestConverter;
@@ -109,7 +99,7 @@ public class DefendantsParkedToCourtApplicationProceedingsConverter implements P
                         .withIsSJP(false)
                         .withCaseStatus("ACTIVE")
                         .build()))
-                .withType(getApplicationTypeForFirstHearing())
+                .withType(summonsApplicationTypeService.getLatestSummonsApplicationType())
                 .withApplicationReceivedDate(to(caseDetails.getDateReceived()))
                 .withApplicant(applicant)
                 .withSubject(subject)
@@ -148,16 +138,6 @@ public class DefendantsParkedToCourtApplicationProceedingsConverter implements P
         paramsVO.setReceivedFromCourtOUCode(caseDetails.getCourtReceivedFromCode());
         organisationUnitWithCourtroomReferenceData.ifPresent(organisationUnit -> paramsVO.setOucodeL1Code(organisationUnit.getOucodeL1Code()));
         return paramsVO;
-    }
-
-    @SuppressWarnings("squid:S2629")
-    private CourtApplicationType getApplicationTypeForFirstHearing() {
-        final CourtApplicationType applicationType = referenceDataQueryService.getApplicationType(FIRST_HEARING_APPLICATION_ID);
-        if (isNull(applicationType)) {
-            LOGGER.error(String.format("Reference data service returned FIRST HEARING application type is null -->>%s", FIRST_HEARING_APPLICATION_ID));
-            throw new IllegalStateException("FIRST HEARING application type cannot be null");
-        }
-        return applicationType;
     }
 
 }

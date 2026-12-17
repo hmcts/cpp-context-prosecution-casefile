@@ -68,8 +68,8 @@
             "work": "020111222",
             "home": "020111223",
             "mobile": "07572222943",
-            "primaryEmail": "scrooge.mcduck@mail.com",
-            "secondaryEmail": "scrooge.mcduck2@mail.com"
+            "primaryEmail": "scrooge.mcduck@test.dom",
+            "secondaryEmail": "scrooge.mcduck2@test.dom"
           }
         },
         "selfDefinedInformation": {

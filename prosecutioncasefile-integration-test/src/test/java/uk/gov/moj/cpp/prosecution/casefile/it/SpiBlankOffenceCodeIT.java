@@ -1,5 +1,18 @@
 package uk.gov.moj.cpp.prosecution.casefile.it;
 
+import uk.gov.justice.services.messaging.JsonEnvelope;
+import uk.gov.moj.cpp.prosecution.casefile.helper.InitiateCCProsecutionHelper;
+import uk.gov.moj.cpp.prosecution.casefile.helper.ResolveCaseErrorsHelper;
+
+import java.util.Optional;
+import java.util.UUID;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
 import static com.jayway.jsonpath.matchers.JsonPathMatchers.withJsonPath;
 import static java.util.UUID.randomUUID;
 import static org.apache.commons.lang3.RandomStringUtils.randomAlphanumeric;
@@ -15,19 +28,6 @@ import static uk.gov.moj.cpp.prosecution.casefile.helper.ValidationErrorHelper.a
 import static uk.gov.moj.cpp.prosecution.casefile.helper.ValidationErrorHelper.queryAndVerifyCasesAreEmptyCollection;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataOffencesStub.verifyNoOffenceLookupWithBlankOffenceCode;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.TestUtils.readFile;
-
-import uk.gov.justice.services.messaging.JsonEnvelope;
-import uk.gov.moj.cpp.prosecution.casefile.helper.InitiateCCProsecutionHelper;
-import uk.gov.moj.cpp.prosecution.casefile.helper.ResolveCaseErrorsHelper;
-
-import java.util.Optional;
-import java.util.UUID;
-
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * CIMD-4534: an SPI case whose offence code is blank is accepted into the SPI error queue with

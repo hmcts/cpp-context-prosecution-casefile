@@ -85,7 +85,6 @@ import javax.json.JsonObject;
 import javax.json.JsonObjectBuilder;
 import javax.json.JsonValue;
 
-import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -401,7 +400,7 @@ public class ReferenceDataQueryServiceImpl implements ReferenceDataQueryService 
     @Override
     public List<OffenceReferenceData> retrieveOffenceDataList(final List<String> cjsOffenceCodeList, Optional<String> sowRef) {
         // CIMD-4534: offences-list returns the whole catalogue for a blank code, so blank codes are never sent
-        final List<String> nonBlankOffenceCodes = cjsOffenceCodeList.stream().filter(StringUtils::isNotBlank).toList();
+        final List<String> nonBlankOffenceCodes = cjsOffenceCodeList.stream().filter(offenceCode -> !isBlank(offenceCode)).toList();
         if (nonBlankOffenceCodes.isEmpty()) {
             LOGGER.info("Not requesting {}: no non-blank offence code", REFERENCE_DATA_OFFENCE_QUERY_OFFENCE_LIST);
             return new ArrayList<>();

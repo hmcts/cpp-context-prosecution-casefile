@@ -43,6 +43,7 @@ import static uk.gov.moj.cpp.prosecution.casefile.helper.EventSelector.PUBLIC_PR
 import static uk.gov.moj.cpp.prosecution.casefile.helper.EventSelector.PUBLIC_PROSECUTIONCASEFILE_PROSECUTION_CASE_UNSUPPORTED;
 import static uk.gov.moj.cpp.prosecution.casefile.helper.EventSelector.PUBLIC_PROSECUTIONCASEFILE_PROSECUTION_SUBMISSION_SUCCEEDED_WITH_WARNINGS;
 import static uk.gov.moj.cpp.prosecution.casefile.helper.FileUtil.readJsonResource;
+import static uk.gov.moj.cpp.prosecution.casefile.helper.QueryHelper.verifyCaseErrors;
 import static uk.gov.moj.cpp.prosecution.casefile.helper.ValidationErrorHelper.queryAndVerifyCaseErrors;
 import static uk.gov.moj.cpp.prosecution.casefile.json.schemas.Channel.SPI;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.CreateSjpCaseStub.getSentCreateSjpCaseCommand;
@@ -50,7 +51,6 @@ import static uk.gov.moj.cpp.prosecution.casefile.stub.CreateSjpCaseStub.resetAn
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataOffencesStub.stubEndorsableOffencesForOffenceCode;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataOffencesStub.stubOffencesForOffenceCode;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataOffencesStub.verifyNoOffenceLookupWithBlankOffenceCode;
-import static uk.gov.moj.cpp.prosecution.casefile.helper.QueryHelper.verifyCaseErrors;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataStub.stubGetCaseMarkersWithCode;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.TestUtils.readFile;
 import static uk.gov.moj.cpp.prosecution.casefile.validation.ProblemCode.ALCOHOL_DRUG_LEVEL_METHOD_INVALID;
@@ -661,6 +661,30 @@ public class InitiateSjpProsecutionIT extends BaseIT {
     }
 
     @Test
+    void updateOffenceCode_blankOffenceCode_should_returnBadRequestAndKeepOffenceCode() {
+        final LocalDate dateOfBirth = LocalDate.of(1999, 9, 10);
+        final LocalDate offenceChargeDate = LocalDate.of(2018, 9, 10);
+        final LocalDate offenceCommittedDate = LocalDate.of(2018, 9, 10);
+        final String offenceCode = "GM00001";
+
+        initiateSjpProsecution(initiateSjpProsecutionHelper, dateOfBirth, NATIONALITY_VALID, offenceCommittedDate, offenceChargeDate, UUID.randomUUID(), offenceCode, "GALMT00");
+        assertThat(initiateSjpProsecutionHelper.retrieveEvent(EVENT_SELECTOR_SJP_PROSECUTION_RECEIVED).isPresent(), is(true));
+
+        initiateSjpProsecutionHelper.updateOffenceCodeExpectingBadRequest(caseId.toString(), createObjectBuilder()
+                .add("offenceCode", "")
+                .build());
+
+        poll(getCaseDetailsBuilder(caseId.toString()))
+                .until(
+                        status().is(OK),
+                        ResponsePayloadMatcher.payload()
+                                .isJson(CoreMatchers.allOf(
+                                        withJsonPath("$.caseId", is(caseId.toString())),
+                                        withJsonPath("$.defendants[0].offences[0].offenceCode", equalTo(offenceCode)))));
+        verifyNoOffenceLookupWithBlankOffenceCode();
+    }
+
+    @Test
     public void initiateSjpProsecutionWithoutWarningsForMCC() {
         final LocalDate dateOfBirth = LocalDate.of(1999, 9, 10);
         final String prosecutorDefendantReference = generateProsecutorDefendantReference();
@@ -1025,7 +1049,7 @@ public class InitiateSjpProsecutionIT extends BaseIT {
     }
 
     @Test
-    public void initiateSjpProsecution_spiCaseWithBlankOffenceCode_should_appearInErrorListWithoutBlankOffenceLookup() {
+    void initiateSjpProsecution_spiCaseWithBlankOffenceCode_should_appearInErrorListWithoutBlankOffenceLookup() {
         final LocalDate dateOfBirth = now().minusYears(25);
         final LocalDate offenceChargeDate = LocalDate.of(2000, 9, 10);
         final LocalDate offenceCommittedDate = LocalDate.of(2018, 9, 10);

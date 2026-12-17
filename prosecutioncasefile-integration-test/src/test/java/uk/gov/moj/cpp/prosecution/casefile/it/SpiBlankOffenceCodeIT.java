@@ -27,6 +27,7 @@ import static uk.gov.moj.cpp.prosecution.casefile.helper.QueryHelper.verifyCaseE
 import static uk.gov.moj.cpp.prosecution.casefile.helper.ValidationErrorHelper.assertErrorsExpected;
 import static uk.gov.moj.cpp.prosecution.casefile.helper.ValidationErrorHelper.queryAndVerifyCasesAreEmptyCollection;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataOffencesStub.verifyNoOffenceLookupWithBlankOffenceCode;
+import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataStub.stubGetCaseMarkersWithCode;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.TestUtils.readFile;
 
 /**
@@ -35,6 +36,8 @@ import static uk.gov.moj.cpp.prosecution.casefile.stub.TestUtils.readFile;
  */
 @DisplayName("CIMD-4534: SPI case with a blank offence code")
 class SpiBlankOffenceCodeIT extends BaseIT {
+
+    private static final String CASE_MARKER_CODE = "AB";
 
     private static final String OFFENCE_ID = "032575aa-85e7-11e9-bc42-526af7764f64";
 
@@ -46,6 +49,7 @@ class SpiBlankOffenceCodeIT extends BaseIT {
 
     @BeforeEach
     void setUp() {
+        stubGetCaseMarkersWithCode(CASE_MARKER_CODE);
         caseUrn = randomAlphanumeric(10);
         defendantId = randomUUID().toString();
         externalId = randomUUID();

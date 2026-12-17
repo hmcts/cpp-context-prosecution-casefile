@@ -1,0 +1,15 @@
+{
+  "errors": [],
+  "defendants": [
+    {
+      "id": "DEF_ID",
+      "errors": [
+        {
+          "id": "OFFENCE_ID",
+          "fieldName": "offence_offenceCode",
+          "value": "OFCODE12"
+        }
+      ]
+    }
+  ]
+}

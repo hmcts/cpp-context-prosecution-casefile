@@ -80,6 +80,12 @@ public class InitiateSjpProsecutionHelper extends AbstractTestHelper {
                 payload.toString());
     }
 
+    public void updateOffenceCodeExpectingBadRequest(final String caseId, final JsonObject payload) {
+        makePostCallWithBadRequest(getWriteUrl(String.format("/cases/%s", caseId)),
+                "application/vnd.prosecutioncasefile.sjp-prosecution-update-offence-code+json",
+                payload.toString());
+    }
+
 
     public void verifyCaseDetails(final JsonObject request,
                                   final UUID caseId,

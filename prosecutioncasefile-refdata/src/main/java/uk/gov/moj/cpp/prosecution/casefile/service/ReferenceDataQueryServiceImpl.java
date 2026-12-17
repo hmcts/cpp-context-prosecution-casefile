@@ -5,6 +5,7 @@ import static java.util.Optional.empty;
 import static java.util.Optional.of;
 import static java.util.Optional.ofNullable;
 import static java.util.UUID.randomUUID;
+import static org.apache.commons.lang3.StringUtils.isBlank;
 import static uk.gov.justice.services.messaging.JsonObjects.createObjectBuilder;
 import static uk.gov.justice.services.core.annotation.Component.COMMAND_API;
 import static uk.gov.justice.services.messaging.Envelope.metadataFrom;
@@ -71,6 +72,7 @@ import uk.gov.moj.cpp.prosecution.casefile.json.schemas.SummonsCodeReferenceData
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.VehicleCodeReferenceData;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -373,6 +375,12 @@ public class ReferenceDataQueryServiceImpl implements ReferenceDataQueryService 
 
     @Override
     public List<OffenceReferenceData> retrieveOffenceData(final Offence offence, final String initiationCode) {
+        // CIMD-4534: offences-all-versions answers a blank code with 400; the offence-code rule reports it instead
+        if (isBlank(offence.getOffenceCode())) {
+            LOGGER.info("Not requesting {} for offence {}: blank offence code", REFERENCE_DATA_QUERY_OFFENCE_ALL_VERSIONS, offence.getOffenceId());
+            return new ArrayList<>();
+        }
+
         LOGGER.info("Requesting {} for initiationCode {} with offence {} ", REFERENCE_DATA_QUERY_OFFENCE_ALL_VERSIONS, initiationCode, offence.getOffenceId());
 
         final JsonObjectBuilder jsonObjectBuilder = createObjectBuilder().add("cjsoffencecodes", offence.getOffenceCode());
@@ -391,7 +399,14 @@ public class ReferenceDataQueryServiceImpl implements ReferenceDataQueryService 
 
     @Override
     public List<OffenceReferenceData> retrieveOffenceDataList(final List<String> cjsOffenceCodeList, Optional<String> sowRef) {
-        final JsonObjectBuilder jsonObjectBuilder = createObjectBuilder().add("cjsoffencecode", String.join(",", cjsOffenceCodeList));
+        // CIMD-4534: offences-list returns the whole catalogue for a blank code, so blank codes are never sent
+        final List<String> nonBlankOffenceCodes = cjsOffenceCodeList.stream().filter(offenceCode -> !isBlank(offenceCode)).toList();
+        if (nonBlankOffenceCodes.isEmpty()) {
+            LOGGER.info("Not requesting {}: no non-blank offence code", REFERENCE_DATA_OFFENCE_QUERY_OFFENCE_LIST);
+            return new ArrayList<>();
+        }
+
+        final JsonObjectBuilder jsonObjectBuilder = createObjectBuilder().add("cjsoffencecode", String.join(",", nonBlankOffenceCodes));
         sowRef.ifPresent(sowRefValue -> jsonObjectBuilder.add("sowRef", sowRefValue));
 
         final JsonEnvelope envelope = envelopeFrom(getMetadataBuilder(REFERENCE_DATA_OFFENCE_QUERY_OFFENCE_LIST), jsonObjectBuilder);

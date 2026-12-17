@@ -40,6 +40,7 @@ import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataStub.stubGet
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataStub.stubGetHearingTypes;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataStub.stubGetObservedEthnicities;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataStub.stubGetOrganisationUnits;
+import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataOffencesStub.verifyNoOffenceLookupWithBlankOffenceCode;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataStub.stubGetSelfDefinedEthnicities;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.TestUtils.readFile;
 
@@ -350,6 +351,22 @@ public class InitiateGroupProsecutionIT extends BaseIT {
         final JsonEnvelope rejectedEvent = initiateGroupProsecutionHelper.thenPublicGroupProsecutionRejectedEventShouldBeRaised();
         assertThat(rejectedEvent.payloadAsJsonObject().getString("channel"), is("CIVIL"));
         assertThat(rejectedEvent.payloadAsJsonObject().get("defendantErrors").toString(), containsString("OFFENCE_CODE_NOT_SUPPORTED"));
+    }
+
+    /**
+     * CIMD-4534: a blank offence code on a civil group case is rejected with OFFENCE_CODE_NOT_SUPPORTED,
+     * and reference data never receives the blank code.
+     */
+    @Test
+    void initiateGroupProsecution_civilCaseWithBlankOffenceCode_should_rejectWithOffenceCodeNotSupported() {
+        final String payload = replaceValues(readFile("command-json/prosecutioncasefile.command.initiate-civil-group-prosecution-invalid-offence-code.json"), "O")
+                .replace("\"offenceCode\": \"XX\"", "\"offenceCode\": \"\"");
+        final InitiateGroupProsecutionHelper initiateGroupProsecutionHelper = new InitiateGroupProsecutionHelper();
+        initiateGroupProsecutionHelper.initiateGroupProsecution(payload);
+        final JsonEnvelope rejectedEvent = initiateGroupProsecutionHelper.thenPublicGroupProsecutionRejectedEventShouldBeRaised();
+        assertThat(rejectedEvent.payloadAsJsonObject().getString("channel"), is("CIVIL"));
+        assertThat(rejectedEvent.payloadAsJsonObject().get("defendantErrors").toString(), containsString("OFFENCE_CODE_NOT_SUPPORTED"));
+        verifyNoOffenceLookupWithBlankOffenceCode();
     }
 
     @Test

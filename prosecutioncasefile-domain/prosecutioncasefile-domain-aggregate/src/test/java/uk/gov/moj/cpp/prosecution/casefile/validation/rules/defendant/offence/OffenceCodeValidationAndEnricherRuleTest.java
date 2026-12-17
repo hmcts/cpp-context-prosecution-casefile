@@ -4,6 +4,7 @@ import static java.util.Collections.emptyList;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static uk.gov.moj.cpp.prosecution.casefile.json.schemas.OffenceReferenceData.offenceReferenceData;
 import static uk.gov.moj.cpp.prosecution.casefile.validation.ProblemCode.OFFENCE_CODE_IS_INVALID;
@@ -30,6 +31,9 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -166,6 +170,40 @@ class OffenceCodeValidationAndEnricherRuleTest {
         final ValidationResult result = offenceCodeValidationAndEnricherRule.validate(defendantWithReferenceData, referenceDataQueryService);
 
         assertThat(result.isValid(), is(true));
+    }
+
+    @ParameterizedTest(name = "code=[{0}]")
+    @NullAndEmptySource
+    @ValueSource(strings = {"   ", "\t"})
+    void validate_blankOffenceCode_should_raiseOffenceCodeIsInvalidWithoutReferenceDataLookup(final String blankCode) {
+        final DefendantWithReferenceData defendantWithReferenceData = getDefendantWithReferenceData(blankCode, new ReferenceDataVO(), false);
+
+        final ValidationResult result = offenceCodeValidationAndEnricherRule.validate(defendantWithReferenceData, referenceDataQueryService);
+
+        assertBlankOffenceCodeProblem(result, OFFENCE_CODE_IS_INVALID.name());
+        verifyNoInteractions(referenceDataQueryService);
+    }
+
+    @ParameterizedTest(name = "code=[{0}]")
+    @NullAndEmptySource
+    @ValueSource(strings = {"   "})
+    void validate_blankOffenceCodeOnCivilCase_should_raiseOffenceCodeNotSupportedWithoutReferenceDataLookup(final String blankCode) {
+        final DefendantWithReferenceData defendantWithReferenceData = getDefendantWithReferenceData(blankCode, new ReferenceDataVO(), true);
+
+        final ValidationResult result = offenceCodeValidationAndEnricherRule.validate(defendantWithReferenceData, referenceDataQueryService);
+
+        assertBlankOffenceCodeProblem(result, OFFENCE_CODE_NOT_SUPPORTED.name());
+        verifyNoInteractions(referenceDataQueryService);
+    }
+
+    private void assertBlankOffenceCodeProblem(final ValidationResult result, final String expectedProblemCode) {
+        assertThat(result.problems().size(), is(1));
+        final Problem problem = result.problems().get(0);
+        assertThat(problem.getCode(), is(expectedProblemCode));
+        assertThat(problem.getValues().get(0).getKey(), is(OFFENCE_CODE.getValue()));
+        assertThat(problem.getValues().get(0).getValue(), is(""));
+        assertThat(problem.getValues().get(1).getKey(), is(OFFENCE_SEQUENCE_NO.getValue()));
+        assertThat(problem.getValues().get(1).getValue(), is("1"));
     }
 
     private DefendantWithReferenceData getMockDefendantWithReferenceData(final String offenceCode) {

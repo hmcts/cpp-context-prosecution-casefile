@@ -1,9 +1,11 @@
 package uk.gov.moj.cpp.prosecution.casefile.command.api;
 
+import static org.apache.commons.collections.CollectionUtils.isEmpty;
 import static uk.gov.justice.services.core.annotation.Component.COMMAND_API;
 import static uk.gov.justice.services.messaging.Envelope.metadataFrom;
 import static uk.gov.justice.services.messaging.JsonObjects.createObjectBuilder;
 
+import uk.gov.justice.services.adapter.rest.exception.BadRequestException;
 import uk.gov.justice.services.common.converter.ObjectToJsonObjectConverter;
 import uk.gov.justice.services.core.annotation.Handles;
 import uk.gov.justice.services.core.annotation.ServiceComponent;
@@ -40,6 +42,9 @@ public class SjpProsecutionUpdateOffenceCodeApi {
         final JsonObject payload = envelope.payloadAsJsonObject();
 
         final List<OffenceReferenceData> offencesRefData = referenceDataQueryService.retrieveOffenceDataList(Lists.newArrayList(payload.getString(OFFENCE_CODE)), Optional.empty());
+        if (isEmpty(offencesRefData)) {
+            throw new BadRequestException("No reference data found for the offence code");
+        }
         final OffenceReferenceData offenceReferenceData = offencesRefData.get(0);
 
         final JsonObject commandPayload = createObjectBuilder()

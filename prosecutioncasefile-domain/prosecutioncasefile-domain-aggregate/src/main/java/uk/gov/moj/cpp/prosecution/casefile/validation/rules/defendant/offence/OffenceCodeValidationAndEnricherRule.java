@@ -1,5 +1,6 @@
 package uk.gov.moj.cpp.prosecution.casefile.validation.rules.defendant.offence;
 
+import static org.apache.commons.lang3.StringUtils.isBlank;
 import static uk.gov.moj.cpp.prosecution.casefile.ValidationHelper.offenceReferenceDataList;
 import static uk.gov.moj.cpp.prosecution.casefile.validation.ProblemCode.OFFENCE_CODE_IS_INVALID;
 import static uk.gov.moj.cpp.prosecution.casefile.validation.ProblemCode.OFFENCE_CODE_NOT_SUPPORTED;
@@ -51,6 +52,13 @@ public class OffenceCodeValidationAndEnricherRule implements ValidationRule<Defe
     }
 
     private Problem verifyOffenceCode(final Offence offence, final String initiationCode, final DefendantWithReferenceData defendantWithReferenceData, final ReferenceDataQueryService referenceDataQueryService) {
+        // CIMD-4534: a blank offence code is invalid on every channel; an SPI case with one goes to the SPI error queue
+        if (isBlank(offence.getOffenceCode())) {
+            return newProblem(defendantWithReferenceData.isCivil() ? OFFENCE_CODE_NOT_SUPPORTED : OFFENCE_CODE_IS_INVALID,
+                    new ProblemValue(offence.getOffenceId().toString(), OFFENCE_CODE.getValue(), ""),
+                    new ProblemValue(offence.getOffenceId().toString(), OFFENCE_SEQUENCE_NO.getValue(), offence.getOffenceSequenceNumber().toString()));
+        }
+
         final ReferenceDataVO referenceDataVO = defendantWithReferenceData.getReferenceDataVO();
         final List<OffenceReferenceData> offenceReferenceDataListFromVO = referenceDataVO.getOffenceReferenceData().stream()
                 .filter(rd -> rd.getCjsOffenceCode().equals(offence.getOffenceCode())).filter(Objects::nonNull).collect(Collectors.toList());

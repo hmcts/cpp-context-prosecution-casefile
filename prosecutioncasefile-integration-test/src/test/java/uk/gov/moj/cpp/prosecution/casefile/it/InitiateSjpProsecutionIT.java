@@ -49,6 +49,7 @@ import static uk.gov.moj.cpp.prosecution.casefile.json.schemas.Channel.SPI;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.CreateSjpCaseStub.getSentCreateSjpCaseCommand;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.CreateSjpCaseStub.resetAndStubCreateSjpCase;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataOffencesStub.stubEndorsableOffencesForOffenceCode;
+import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataOffencesStub.stubNoOffencesForOffenceCode;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataOffencesStub.stubOffencesForOffenceCode;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataOffencesStub.verifyNoOffenceLookupWithBlankOffenceCode;
 import static uk.gov.moj.cpp.prosecution.casefile.stub.ReferenceDataStub.stubGetCaseMarkersWithCode;
@@ -682,6 +683,31 @@ public class InitiateSjpProsecutionIT extends BaseIT {
                                         withJsonPath("$.caseId", is(caseId.toString())),
                                         withJsonPath("$.defendants[0].offences[0].offenceCode", equalTo(offenceCode)))));
         verifyNoOffenceLookupWithBlankOffenceCode();
+    }
+
+    @Test
+    void updateOffenceCode_codeUnknownToReferenceData_should_returnBadRequestAndKeepOffenceCode() {
+        final LocalDate dateOfBirth = LocalDate.of(1999, 9, 10);
+        final LocalDate offenceChargeDate = LocalDate.of(2018, 9, 10);
+        final LocalDate offenceCommittedDate = LocalDate.of(2018, 9, 10);
+        final String offenceCode = "GM00001";
+        final String unknownOffenceCode = "ZZ99999";
+        stubNoOffencesForOffenceCode(unknownOffenceCode);
+
+        initiateSjpProsecution(initiateSjpProsecutionHelper, dateOfBirth, NATIONALITY_VALID, offenceCommittedDate, offenceChargeDate, UUID.randomUUID(), offenceCode, "GALMT00");
+        assertThat(initiateSjpProsecutionHelper.retrieveEvent(EVENT_SELECTOR_SJP_PROSECUTION_RECEIVED).isPresent(), is(true));
+
+        initiateSjpProsecutionHelper.updateOffenceCodeExpectingBadRequest(caseId.toString(), createObjectBuilder()
+                .add("offenceCode", unknownOffenceCode)
+                .build());
+
+        poll(getCaseDetailsBuilder(caseId.toString()))
+                .until(
+                        status().is(OK),
+                        ResponsePayloadMatcher.payload()
+                                .isJson(CoreMatchers.allOf(
+                                        withJsonPath("$.caseId", is(caseId.toString())),
+                                        withJsonPath("$.defendants[0].offences[0].offenceCode", equalTo(offenceCode)))));
     }
 
     @Test

@@ -180,6 +180,24 @@ public class ReferenceDataOffencesStub extends StubUtil {
     }
 
     /**
+     * CIMD-4534: reference data knows no offence for this code (offences-list returns an empty list).
+     * Priority 1 wins over the catch-all offence stubs, which use the default priority.
+     */
+    public static void stubNoOffencesForOffenceCode(final String cjsOffenceCode) {
+        InternalEndpointMockUtils.stubPingFor("referencedataoffences-service");
+
+        stubFor(get(urlPathEqualTo(REFERENCE_DATA_ACTION_QUERY_OFFENCES_LIST_URL))
+                .atPriority(1)
+                .withQueryParam("cjsoffencecode", equalTo(cjsOffenceCode))
+                .willReturn(aResponse().withStatus(SC_OK)
+                        .withHeader("CPPID", UUID.randomUUID().toString())
+                        .withHeader("Content-Type", REFERENCE_DATA_ACTION_QUERY_OFFENCES_MEDIA_TYPE)
+                        .withBody("{\"offences\": []}")));
+
+        waitForStubToBeReady(REFERENCE_DATA_ACTION_QUERY_OFFENCES_LIST_URL + "?cjsoffencecode=" + cjsOffenceCode, REFERENCE_DATA_ACTION_QUERY_OFFENCES_MEDIA_TYPE);
+    }
+
+    /**
      * CIMD-4534: asserts that reference data never received an offence lookup with a blank offence code
      * (offences-list returns the whole catalogue for one; offences-all-versions returns 400).
      */

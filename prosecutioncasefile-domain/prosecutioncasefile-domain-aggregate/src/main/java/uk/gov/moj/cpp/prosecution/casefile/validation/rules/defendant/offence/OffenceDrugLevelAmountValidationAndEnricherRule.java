@@ -53,7 +53,7 @@ public class OffenceDrugLevelAmountValidationAndEnricherRule implements Validati
             return validateAlcoholDrugLevelAmount(offence, offenceReferenceDataListFromVO);
         }
 
-        final List<OffenceReferenceData> newOffenceReferenceDataList = offenceReferenceDataList(referenceDataQueryService, offence, initiationCode, defendantWithReferenceData.isCivil(), defendantWithReferenceData.isSpi()).stream()
+        final List<OffenceReferenceData> newOffenceReferenceDataList = offenceReferenceDataList(referenceDataQueryService, offence, initiationCode, defendantWithReferenceData.isCivil()).stream()
                 .filter(rd -> rd.getCjsOffenceCode().equals(offence.getOffenceCode())).filter(Objects::nonNull)
                 .collect(Collectors.toList());
 

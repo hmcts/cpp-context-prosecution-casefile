@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<!-- claude-artifact: created=2026-12-01 project=CIMD-4534 kind=report version=1 -->
+<!-- claude-artifact: created=2026-12-17 project=CIMD-4534 kind=report version=2 -->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>CIMD-4534 PCF Plan</title>
@@ -79,25 +79,22 @@
 <div class="wrap">
 
   <header>
-    <div class="kicker">Implementation Plan · CIMD-4534 · cpp-context-prosecution-casefile</div>
-    <h1>SPI cases with a missing offence code reach the error queue</h1>
-    <p class="sub">PCF side of CIMD-4534. For SPI cases only, a blank or null offence code must raise <code>OFFENCE_CODE_IS_INVALID</code> without calling reference data. CPPI, CPCI, SJP and MCC journeys must not change. No JSON schema, RAML, subscription or Liquibase change. Branch <code>dev/CIMD-4534</code>. Design doc: claude.ai/artifact/2zM82Jy3oWUpyGcVZhxrwM.</p>
-    <div class="overall" style="--w:8%">
-      <div class="top"><span>Overall progress</span><b>Plan ready · awaiting approval</b></div>
+    <div class="kicker">Implementation Plan v2 · CIMD-4534 · cpp-context-prosecution-casefile</div>
+    <h1>A blank offence code reaches the SPI error queue, not the DLQ</h1>
+    <p class="sub">Reworked after architect review. The SPI repo now only reverts DD-40520 (PR #35, MDI 309 <code>InvalidOffenceCode</code>), so a blank <code>&lt;OffenceCode/&gt;</code> reaches PCF again. A missing element or a code over 8 characters is rejected by the standard CJSE XSD with OI 1310. In PCF, the offence-code rule rejects a blank code, and <code>ReferenceDataQueryServiceImpl</code> never sends a blank code to reference data. The per-caller guards and the <code>isSpi</code> flag from v1 are removed. No JSON schema, RAML, subscription or Liquibase change. Branch <code>dev/CIMD-4534</code> in both repos.</p>
+    <div class="overall" style="--w:20%">
+      <div class="top"><span>Overall progress</span><b>SPI revert committed · PCF rework next</b></div>
       <div class="track"><div class="fill"></div></div>
     </div>
   </header>
 
-  <h2>Where a blank code breaks today (SPI path)</h2>
+  <h2>Reference data with a blank code (checked in the reference-data-offences source)</h2>
   <div class="tbl-wrap">
     <table>
-      <thead><tr><th>#</th><th>Where</th><th>Reference-data query</th><th>Result for <code>""</code></th></tr></thead>
+      <thead><tr><th>#</th><th>Query</th><th>Callers on the SPI path</th><th>Result for <code>""</code> today</th></tr></thead>
       <tbody>
-        <tr><td>1</td><td><code>InitiateCCProsecutionApi.getOffenceReferenceData</code></td><td><code>offences-list</code></td><td class="bad">Returns the whole catalogue. <code>.get(0)</code> attaches a random offence's reference data and ex-parte flag.</td></tr>
-        <tr><td>2</td><td><code>InitiateSjpProsecutionApi.getOffenceReferenceData</code></td><td><code>offences-all-versions</code></td><td class="bad">400 Bad Request. The command fails before the aggregate.</td></tr>
-        <tr><td>3</td><td><code>OffenceDataRefDataEnricher</code></td><td><code>offences-list</code></td><td class="bad">Whole catalogue copied into the case's <code>ReferenceDataVO</code>.</td></tr>
-        <tr><td>4</td><td><code>ValidationHelper.offenceReferenceDataList</code> (Code, Generic, DrugLevelMethod, DrugLevelAmount, Location, BackDuty rules)</td><td><code>offences-all-versions</code></td><td class="bad">400 Bad Request.</td></tr>
-        <tr><td>5</td><td><code>OffenceCodeValidationAndEnricherRule</code></td><td>via #4</td><td class="bad">400, or a NullPointerException on a null code.</td></tr>
+        <tr><td>1</td><td><code>offences-all-versions</code> (<code>retrieveOffenceData</code>)</td><td>Generic, DrugLevelMethod, DrugLevelAmount, Location, BackDuty and Code rules (via <code>ValidationHelper</code>); <code>InitiateSjpProsecutionApi</code></td><td class="bad">400. <code>validateOffenceCodes</code> rejects the empty code list. The handler fails and the message goes to the DLQ.</td></tr>
+        <tr><td>2</td><td><code>offences-list</code> (<code>retrieveOffenceDataList</code>)</td><td><code>InitiateCCProsecutionApi</code>, <code>OffenceDataRefDataEnricher</code>, civil branch of <code>ValidationHelper</code></td><td class="bad">No code filter is applied, so the whole catalogue comes back. The CC API attaches the first entry's reference data.</td></tr>
       </tbody>
     </table>
   </div>
@@ -107,11 +104,10 @@
   <div class="phase done">
     <div class="pin">1</div>
     <div class="card">
-      <div class="ph-head"><h3>Scope and branch</h3><span class="tag d">Done</span></div>
-      <div class="ph-desc">Scope agreed in the design doc. There are no contract changes, so Spec Validate covers only the unchanged descriptors.</div>
+      <div class="ph-head"><h3>SPI repo: revert DD-40520 only</h3><span class="tag d">Done</span></div>
+      <div class="ph-desc">The branch tree is <code>origin/main</code> + <code>git revert a0fe5da</code> + branch pom versions. The v1 XSD deviation, <code>OffenceConverter</code> change, ITs and ADR-001 are removed.</div>
       <ul class="tasks">
-        <li class="x"><span class="box"></span>Branch <code>dev/CIMD-4534</code> from <code>main</code></li>
-        <li class="x"><span class="box"></span>Confirm no schema, RAML, descriptor or Liquibase change (PCF 8-character limit stays)</li>
+        <li class="x"><span class="box"></span>Commit <code>b7e503b</code>. Unit tests green: validation-rules 16, cjse-schema 11, event-processor 146</li>
       </ul>
     </div>
   </div>
@@ -119,25 +115,21 @@
   <div class="phase active">
     <div class="pin">2</div>
     <div class="card">
-      <div class="ph-head"><h3>SPI flag plumbing</h3><span class="tag now">Next</span><span class="tag t mono">0.5d</span></div>
-      <div class="ph-desc">The validation context must know whether the case came from SPI. This follows the existing <code>isMCC</code> pattern. Existing constructors keep working, and new overloads default to <code>false</code>.</div>
-      <ul class="tasks">
-        <li><span class="box"></span><code>DefendantWithReferenceData</code>: add <code>isSpi</code> plus an overload. Set it in <code>ProsecutionCaseFileHelper</code> (<code>SPI.equals(channel)</code>) and on the SJP path in <code>ProsecutionCaseFile</code></li>
-        <li><span class="box"></span><code>DefendantsWithReferenceData</code>: add an <code>spi</code> flag with a setter (like <code>setCivil</code>). Set it where the channel is known, before the enrichers run</li>
-      </ul>
+      <div class="ph-head"><h3>PCF: remove the v1 per-caller guards</h3><span class="tag now">Next</span><span class="tag t mono">0.25d</span></div>
+      <div class="ph-desc">Restore to <code>main</code>: both command APIs, <code>ValidationHelper</code>, the six offence rules, <code>ProsecutionCaseFile</code>, <code>ProsecutionCaseFileHelper</code>, <code>OffenceDataRefDataEnricher</code>, and the <code>isSpi</code> flag on <code>DefendantWithReferenceData</code> / <code>DefendantsWithReferenceData</code>. Remove the unit tests that assert those guards. Keep the ITs, fixtures and the WireMock check that no blank lookup is made.</div>
     </div>
   </div>
 
   <div class="phase">
     <div class="pin">3</div>
     <div class="card">
-      <div class="ph-head"><h3>Validation guard (rows 4–5)</h3><span class="tag t mono">1d</span></div>
-      <div class="ph-desc">Tests come first. Each test must fail on an assertion before the production change.</div>
+      <div class="ph-head"><h3>Failing tests first</h3><span class="tag t mono">0.5d</span></div>
       <ul class="tasks">
-        <li><span class="box"></span><code>ValidationHelper.offenceReferenceDataList</code>: add an <code>isSpi</code> overload. For SPI with <code>StringUtils.isBlank(code)</code>, return an empty list and do not call reference data</li>
-        <li><span class="box"></span>The six offence rules pass <code>defendantWithReferenceData.isSpi()</code></li>
-        <li><span class="box"></span><code>OffenceCodeValidationAndEnricherRule</code>: for SPI with a blank or null code, return <code>OFFENCE_CODE_IS_INVALID</code> (civil: <code>OFFENCE_CODE_NOT_SUPPORTED</code>) before any lookup or <code>.equals</code></li>
-        <li><span class="box"></span>Unit tests for SPI blank, whitespace and null codes (problem raised, <code>verifyNoInteractions</code>). Non-SPI blank calls reference data as today. The other five rules raise no extra problem</li>
+        <li><span class="box"></span><code>OffenceCodeValidationAndEnricherRule</code>: blank, whitespace or null code on any channel gives <code>OFFENCE_CODE_IS_INVALID</code> (civil: <code>OFFENCE_CODE_NOT_SUPPORTED</code>) with value <code>""</code>, and makes no reference-data call</li>
+        <li><span class="box"></span><code>ReferenceDataQueryServiceImpl.retrieveOffenceDataList</code>: blank codes are dropped; if none are left, return an empty list and send no request; a mixed list sends only the non-blank codes</li>
+        <li><span class="box"></span><code>ReferenceDataQueryServiceImpl.retrieveOffenceData</code>: a blank code returns an empty list and sends no request</li>
+        <li><span class="box"></span><code>SjpProsecutionUpdateOffenceCodeApi</code>: no reference data for the code gives <code>BadRequestException</code>, not <code>IndexOutOfBoundsException</code></li>
+        <li><span class="box"></span>Aggregate: a blank code on the CC and SJP paths raises the validation-failed event with <code>OFFENCE_CODE_IS_INVALID</code></li>
       </ul>
     </div>
   </div>
@@ -145,13 +137,11 @@
   <div class="phase">
     <div class="pin">4</div>
     <div class="card">
-      <div class="ph-head"><h3>Lookups before validation (rows 1–3)</h3><span class="tag t mono">1d</span></div>
-      <div class="ph-desc">Stop the whole-catalogue lookup and the 400 before the aggregate runs. SPI only.</div>
+      <div class="ph-head"><h3>Production change</h3><span class="tag t mono">0.5d</span></div>
       <ul class="tasks">
-        <li><span class="box"></span><code>InitiateCCProsecutionApi</code>: for SPI with a blank code, skip the lookup (reference data <code>null</code>, not ex-parte)</li>
-        <li><span class="box"></span><code>InitiateSjpProsecutionApi</code>: the same for SPI SJP cases</li>
-        <li><span class="box"></span><code>OffenceDataRefDataEnricher</code>: for SPI, skip blank codes. Never add the catalogue to <code>ReferenceDataVO</code></li>
-        <li><span class="box"></span>Unit tests for each, covering SPI blank (no call) and non-SPI blank (unchanged)</li>
+        <li><span class="box"></span>Rule: <code>StringUtils.isBlank</code> check before any lookup (architect's snippet)</li>
+        <li><span class="box"></span>Service: blank-code filter in both offence lookups</li>
+        <li><span class="box"></span><code>SjpProsecutionUpdateOffenceCodeApi</code>: empty-result check</li>
       </ul>
     </div>
   </div>
@@ -159,15 +149,14 @@
   <div class="phase">
     <div class="pin">5</div>
     <div class="card">
-      <div class="ph-head"><h3>Integration tests and review loop</h3><span class="tag t mono">1.5d</span></div>
-      <div class="ph-desc">Run <code>mvn clean &amp;&amp; ./runIntegrationTests.sh</code> locally (with <code>CPP_DOCKER_DIR</code> set). It must be green, and no IT may be weakened. Then run code-reviewer, qa and spec-validator until all pass.</div>
+      <div class="ph-head"><h3>Integration tests and review loop</h3><span class="tag t mono">1d</span></div>
+      <div class="ph-desc">Run the unit tests, then the integration tests locally against the Dockerised env. No IT may be weakened. Then run code-reviewer, qa and spec-validator until all pass.</div>
       <ul class="tasks">
-        <li><span class="box"></span>IT: SPI CC case with a blank code is accepted, appears in the error list with <code>OFFENCE_CODE_IS_INVALID</code>, and <code>defendant-validation-failed</code> is published</li>
-        <li><span class="box"></span>IT: SPI SJP case with a blank code reaches the error list (<code>sjp-validation-failed</code>)</li>
-        <li><span class="box"></span>IT: <code>resolve-errors</code> with a valid code creates the case, and <code>validation-completed</code> is published</li>
-        <li><span class="box"></span>Regression: existing non-SPI ITs stay green unchanged</li>
+        <li><span class="box"></span><code>SpiBlankOffenceCodeIT</code>: CC case with <code>""</code> or whitespace appears in the error list, and a correction creates the case</li>
+        <li><span class="box"></span><code>InitiateSjpProsecutionIT</code>: SPI SJP case with a blank code appears in the error list</li>
+        <li><span class="box"></span>WireMock check: reference data never receives a blank offence code</li>
       </ul>
-      <span class="milestone">PCF PR ready. Ship before, or with, the SPI change</span>
+      <span class="milestone">Both PRs ready. PCF must ship before, or with, the SPI revert</span>
     </div>
   </div>
 
@@ -176,21 +165,22 @@
     <table>
       <thead><tr><th>Layer</th><th>Changed?</th><th>Why</th></tr></thead>
       <tbody>
-        <tr><td>Command side (command API, aggregate validation)</td><td>Yes</td><td>SPI-only blank-code guards. No new commands or events.</td></tr>
-        <tr><td>Event listener (viewstore)</td><td>No</td><td>The existing error events are unchanged. <code>offence_code</code> already holds <code>""</code>.</td></tr>
-        <tr><td>Event processor</td><td>No</td><td>The existing <code>defendant-validation-failed</code>, <code>sjp-validation-failed</code> and <code>validation-completed</code> drive the SPI Error activity.</td></tr>
+        <tr><td>Command side (command API, aggregate validation, reference-data client)</td><td>Yes</td><td>Blank-code check in the rule and the reference-data client. No new commands or events.</td></tr>
+        <tr><td>Event listener (viewstore)</td><td>No</td><td>Existing error events are unchanged. <code>offence_code</code> already holds <code>""</code>.</td></tr>
+        <tr><td>Event processor</td><td>No</td><td>Existing <code>defendant-validation-failed</code>, <code>sjp-validation-failed</code> and <code>validation-completed</code> drive the SPI error queue.</td></tr>
       </tbody>
     </table>
   </div>
 
-  <h2>Risks</h2>
+  <h2>Risks and behaviour changes</h2>
   <ul class="plain">
-    <li>Where <code>DefendantsWithReferenceData</code> is built for the CC path. Confirm the channel is in scope there during phase 2.</li>
-    <li>Release order: PCF must be live before, or with, the SPI removal of MDI 309.</li>
-    <li>Camunda flag <code>camunda-prosecutioncasefile-events-defendant-validation-failed</code> must be on in QA (owner: developer).</li>
+    <li>Every channel: a blank offence code now gets <code>OFFENCE_CODE_IS_INVALID</code> and no reference-data call. Before, it got the whole catalogue or a 400. Agreed with the architect.</li>
+    <li><code>SjpProsecutionUpdateOffenceCodeApi</code>: an unknown or blank code now gives 400 instead of a 500 or a random offence.</li>
+    <li>SPI: a missing OffenceCode element or a code over 8 characters is rejected with OI 1310 (CJSE standard).</li>
+    <li>Release order: if the SPI revert ships first, blank codes reach PCF without the guard and hit the 400 / DLQ.</li>
   </ul>
 
-  <footer>CIMD-4534 · PCF IMPLEMENTATION PLAN v1 · 2026-12-01</footer>
+  <footer>CIMD-4534 · PCF IMPLEMENTATION PLAN v2 · 2026-12-17</footer>
 </div>
 </body>
 </html>

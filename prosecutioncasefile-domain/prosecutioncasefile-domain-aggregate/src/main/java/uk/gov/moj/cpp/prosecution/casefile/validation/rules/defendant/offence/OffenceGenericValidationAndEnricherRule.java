@@ -50,7 +50,7 @@ public class OffenceGenericValidationAndEnricherRule implements ValidationRule<D
 
         if (offenceReferenceDataListFromVO.isEmpty()) {
 
-            final List<OffenceReferenceData> newOffenceReferenceDataList = offenceReferenceDataList(referenceDataQueryService, offence, initiationCode, defendantWithReferenceData.isCivil(), defendantWithReferenceData.isSpi()).stream()
+            final List<OffenceReferenceData> newOffenceReferenceDataList = offenceReferenceDataList(referenceDataQueryService, offence, initiationCode, defendantWithReferenceData.isCivil()).stream()
                     .filter(rd -> rd.getCjsOffenceCode().equals(offence.getOffenceCode()))
                     .toList();
 

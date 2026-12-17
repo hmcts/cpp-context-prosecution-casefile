@@ -270,14 +270,12 @@ public class ProsecutionCaseFile implements Aggregate {
                 referenceDataVO.getOffenceReferenceData(),
                 referenceDataVO.getCountryNationalityReferenceData()
         );
-        final DefendantWithReferenceData defendantWithReferenceData = new DefendantWithReferenceData(prosecution.getDefendants().stream().findAny().get(), prosecutionWithReferenceData.getReferenceDataVO(), prosecution.getCaseDetails(),
-                false, false, false, false, SPI.equals(prosecutionChannel));
+        final DefendantWithReferenceData defendantWithReferenceData = new DefendantWithReferenceData(prosecution.getDefendants().stream().findAny().get(), prosecutionWithReferenceData.getReferenceDataVO(), prosecution.getCaseDetails());
         final String caseInitiationCode = prosecution.getCaseDetails().getInitiationCode() == null ? SJP_INITIATION_CODE : prosecution.getCaseDetails().getInitiationCode();
         final DefendantsWithReferenceData defendantsWithReferenceData = referenceDataVO.getProsecutorsReferenceData() == null ?
                 new DefendantsWithReferenceData(singletonList(prosecution.getDefendants().get(0))) :
                 new DefendantsWithReferenceData(singletonList(prosecution.getDefendants().get(0)), referenceDataVO.getProsecutorsReferenceData().getShortName());
         defendantsWithReferenceData.setReferenceDataVO(referenceDataVO);
-        defendantsWithReferenceData.setSpi(SPI.equals(prosecutionChannel));
         defendantRefDataEnrichers.forEach(x -> x.enrich(defendantsWithReferenceData));
         final List<Problem> caseProblems = validate(prosecutionWithReferenceData, referenceDataQueryService, getCaseValidationRules(caseInitiationCode));
         if (this.prosecutionReceived || summonsApplicationAlreadyExistsForUrn()) {
@@ -384,7 +382,6 @@ public class ProsecutionCaseFile implements Aggregate {
             updatedDefendantsJsonList.stream().map(x -> jsonObjectToObjectConverter.convert(x, Defendant.class)).forEach(x -> replaceErrorCorrectedDefendant(x, defendantsWithHeldAfterCaseReceived));
             final DefendantsWithReferenceData defendantsWithReferenceData = new DefendantsWithReferenceData(defendantsWithHeldAfterCaseReceived);
             defendantsWithReferenceData.setCaseDetails(this.caseDetails);
-            defendantsWithReferenceData.setSpi(SPI.equals(this.channel));
             defendantRefDataEnrichers.forEach(x -> x.enrich(defendantsWithReferenceData));
             eventStream = addErrorCorrectedDefendantsForSPI(caseDetails.getCaseId(), getExternalIdFromDefendants(defendantsWithReferenceData.getDefendants()), defendantsWithReferenceData, referenceDataQueryService,false);
         }

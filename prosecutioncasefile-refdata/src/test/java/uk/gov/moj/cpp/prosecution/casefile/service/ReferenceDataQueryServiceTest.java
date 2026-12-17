@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static uk.gov.justice.services.messaging.JsonObjects.createArrayBuilder;
 import static uk.gov.justice.services.messaging.JsonObjects.createObjectBuilder;
@@ -70,6 +71,7 @@ import uk.gov.moj.cpp.prosecution.casefile.json.schemas.SummonsCodeReferenceData
 import uk.gov.moj.cpp.prosecution.casefile.json.schemas.VehicleCodeReferenceData;
 
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -573,6 +575,48 @@ public class ReferenceDataQueryServiceTest {
         assertThat(offenceReferenceData, is(notNullValue()));
         assertThat(offenceReferenceData.size(), is(2));
         assertThat(offenceReferenceData.get(0).getCjsOffenceCode(), is("cjsOffenceCode"));
+    }
+
+    @Test
+    void retrieveOffenceDataList_onlyBlankCodes_should_returnEmptyListWithoutReferenceDataRequest() {
+        final List<OffenceReferenceData> offenceReferenceData = referenceDataService.retrieveOffenceDataList(Arrays.asList("", "   ", null), Optional.empty());
+
+        assertThat(offenceReferenceData.isEmpty(), is(true));
+        verifyNoInteractions(requester);
+    }
+
+    @Test
+    void retrieveOffenceDataList_blankCodeOnCivilCase_should_returnEmptyListWithoutReferenceDataRequest() {
+        final List<OffenceReferenceData> offenceReferenceData = referenceDataService.retrieveOffenceDataList(List.of(""), Optional.of("MoJ"));
+
+        assertThat(offenceReferenceData.isEmpty(), is(true));
+        verifyNoInteractions(requester);
+    }
+
+    @Test
+    void retrieveOffenceDataList_blankAndNonBlankCodes_should_requestOnlyNonBlankCodes() {
+        final Envelope<JsonObject> mockRefDataEnvelope = Envelope.envelopeFrom(
+                getMockMetadataWithName("referencedataoffences.query.offences-list"), getMockReferenceDataOffenceData());
+        when(requester.requestAsAdmin(any(JsonEnvelope.class), eq(JsonObject.class))).thenReturn(mockRefDataEnvelope);
+        final ArgumentCaptor<JsonEnvelope> requestCaptor = ArgumentCaptor.forClass(JsonEnvelope.class);
+
+        final List<OffenceReferenceData> offenceReferenceData = referenceDataService.retrieveOffenceDataList(Arrays.asList("OFCODE_12", "", "  ", null, "OFCODE_13"), Optional.empty());
+
+        verify(requester).requestAsAdmin(requestCaptor.capture(), eq(JsonObject.class));
+        assertThat(requestCaptor.getValue().payloadAsJsonObject().getString("cjsoffencecode"), is("OFCODE_12,OFCODE_13"));
+        assertThat(offenceReferenceData.size(), is(2));
+    }
+
+    @Test
+    void retrieveOffenceData_blankCode_should_returnEmptyListWithoutReferenceDataRequest() {
+        for (final String blankCode : Arrays.asList("", "   ", null)) {
+            final Offence offenceWithBlankCode = offence().withOffenceCode(blankCode).withOffenceCommittedDate(LocalDate.of(2018, 10, 10)).build();
+
+            final List<OffenceReferenceData> offenceReferenceData = referenceDataService.retrieveOffenceData(offenceWithBlankCode, "S");
+
+            assertThat(offenceReferenceData.isEmpty(), is(true));
+        }
+        verifyNoInteractions(requester);
     }
 
     @Test

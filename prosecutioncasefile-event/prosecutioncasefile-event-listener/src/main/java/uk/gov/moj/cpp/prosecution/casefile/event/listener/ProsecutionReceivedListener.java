@@ -124,13 +124,6 @@ public class ProsecutionReceivedListener {
         final ProsecutionDefendantsAdded prosecutionDefendantsAdded = envelope.payload();
         if (SPI.equals(prosecutionDefendantsAdded.getChannel())) {
             final CaseDetails caseDetails = caseDetailsRepository.findBy(prosecutionDefendantsAdded.getCaseId());
-            if (caseDetails == null) {
-                // a case migrated from Libra before DD-44052 is not in this viewstore; only clear errors for the added defendants
-                LOGGER.warn("Case {} not in viewstore, clearing validation errors for added defendants only", prosecutionDefendantsAdded.getCaseId());
-                prosecutionDefendantsAdded.getDefendants().forEach(defendant -> businessValidationErrorRepository.deleteByDefendantId(fromString(defendant.getId())));
-                deleteErrorCaseDetails(prosecutionDefendantsAdded.getCaseId());
-                return;
-            }
             caseDetails.getDefendants().addAll(getDefendantDetails(prosecutionDefendantsAdded.getDefendants()));
             caseDetails.getDefendants().forEach(details -> businessValidationErrorRepository.deleteByDefendantId(fromString(details.getDefendantId())));
             deleteErrorCaseDetails(prosecutionDefendantsAdded.getCaseId());

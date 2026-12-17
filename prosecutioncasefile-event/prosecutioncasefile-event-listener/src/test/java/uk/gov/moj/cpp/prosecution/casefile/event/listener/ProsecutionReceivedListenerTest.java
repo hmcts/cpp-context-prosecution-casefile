@@ -13,7 +13,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -421,21 +420,6 @@ public class ProsecutionReceivedListenerTest {
         verify(businessValidationErrorRepository, times(2)).deleteByDefendantId(any());
         verify(businessValidationErrorRepository).deleteByDefendantId(fromString(caseDetails.getDefendants().iterator().next().getDefendantId()));
         verify(businessValidationErrorRepository).deleteByDefendantId(fromString(prosecutionDefendants.getDefendants().get(0).getId()));
-    }
-
-    @Test
-    public void prosecutionDefendantsAddedReceived_caseNotInViewstore_should_clearErrorsForAddedDefendantsWithoutFailing() {
-        final ProsecutionDefendantsAdded prosecutionDefendants = constructProsecutionDefendantsAdded(SPI);
-        final Envelope<ProsecutionDefendantsAdded> envelope = envelopeFrom(metadataWithDefaults(), prosecutionDefendants);
-        when(caseDetailsRepository.findBy(prosecutionDefendants.getCaseId())).thenReturn(null);
-        when(businessValidationErrorRepository.findByCaseId(prosecutionDefendants.getCaseId())).thenReturn(Collections.emptyList());
-
-        prosecutionReceivedListener.prosecutionDefendantsAddedReceived(envelope);
-
-        verify(businessValidationErrorRepository).deleteByDefendantId(fromString(prosecutionDefendants.getDefendants().get(0).getId()));
-        verify(businessValidationErrorCaseDetailsRepository).deleteByCaseId(prosecutionDefendants.getCaseId());
-        verify(caseDetailsRepository, never()).save(any());
-        verifyNoInteractions(defendantToDefendantDetails);
     }
 
     @Test
